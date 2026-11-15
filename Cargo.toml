@@ -1,7 +1,6 @@
 [package]
 name = "redacted-pq-vault"
-description = "Quantum-resistant multisig vault for Redacted (WOTS, devnet)"
-authors = ["Dean Little <@deanmlittle>"]
+description = "Quantum-resistant multisig vault for Redacted (WOTS)"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"

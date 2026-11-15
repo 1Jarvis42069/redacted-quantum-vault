@@ -7,3 +7,14 @@ node_modules/
 *keypair*.json
 id.json
 .env*
+wallet*.json
+*.pem
+*.key
+*secret*
+keys/
+security-review/
+.verify/
+*.err
+.claude/
+CLAUDE.md
+test-ledger/

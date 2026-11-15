@@ -18,6 +18,14 @@ never counts again. A proposal is approved by M of N members and then carried ou
 The two builds differ in one byte of what members sign (the cluster), so an approval given on one
 network is no signature on the other.
 
+## Official places
+
+- The only official website is **https://redacted-usd.xyz**. Never restore a backup, open an invite link or
+  approve on any other domain: a copy of the site on another domain can be built from public pieces.
+- The only official source is the `main` branch of **https://github.com/1Jarvis42069/redacted-quantum-vault**.
+  GitHub also shows commits from forks under this repository's address: a link to a commit that is not on
+  `main` is not ours.
+
 ## Read first
 
 - `SECURITY.md`: the scope, the invariants the program must hold, what is known and accepted, the open
@@ -32,7 +40,9 @@ network is no signature on the other.
 cargo build-sbf --arch v3 --features mainnet
 solana program dump -u mainnet-beta 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK onchain.so
 head -c 147168 onchain.so | shasum -a 256          # the account is padded with zeros after the program
+tail -c +147169 onchain.so | tr -d '\000' | wc -c  # must print 0: nothing but zeros after the program
 shasum -a 256 target/deploy/redacted_pq_vault.so   # must print the same hash
+solana program show -u mainnet-beta 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK   # who can upgrade it, and when it last changed
 ```
 
 The hashes above were made with `cargo-build-sbf 4.1.0` (platform-tools v1.54, rustc 1.89.0). Another
@@ -68,4 +78,5 @@ Please report privately first: see "How to report" in `SECURITY.md`.
 
 ## Licence
 
-MIT, as declared in `Cargo.toml`.
+MIT: see `LICENSE`. Parts of the one-time signature design build on Dean Little's MIT-licensed
+`solana-winternitz-vault` (Blueshift); he is not an author of this program and has not reviewed it.
