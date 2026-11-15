@@ -1,0 +1,13 @@
+[package]
+name = "wots"
+description = "Checksummed Winternitz one-time signatures (keccak-256) for the redacted-pq-vault multisig"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+solana-nostd-keccak = "0.1.3"
+
+# On-chain, hash through pinocchio's syscall wrapper: it emits static syscalls for sBPF v3 programs, where
+# solana-nostd-keccak's `extern "C"` call can't be resolved ("exceeded max BPF to BPF call depth").
+[target.'cfg(target_os = "solana")'.dependencies]
+pinocchio = { version = "0.7.0", default-features = false }

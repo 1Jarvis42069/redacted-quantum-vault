@@ -1,0 +1,9 @@
+target/
+node_modules/
+*.log
+.DS_Store
+.localnet/
+*-keypair.json
+*keypair*.json
+id.json
+.env*

@@ -1,0 +1,12 @@
+[package]
+name = "test-pool"
+description = "TEST ONLY: stands in for the Helius Rings pool in the vault's program tests (src/tests.rs). Never deployed."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+pinocchio = { version = "0.7.0", features = ["std"] }
