@@ -11,9 +11,9 @@ never counts again. A proposal is approved by M of N members and then carried ou
 | | |
 |---|---|
 | Program id | `71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK` (the same on devnet and mainnet) |
-| This build on mainnet since | slot 469633500 (2026-11-15 UTC). The program was first deployed at slot 468318554 (2026-11-12 UTC). |
-| Mainnet build | this source built with `--features mainnet --arch v3`: 147,168 bytes, sha256 `fb8a6b935aca3e0733df54b77ae686e57a043e8799a6d536b06f7e2be4d1fec8` |
-| Devnet build | the same source without the feature: sha256 `3defee6b292cdd9878ab1d8c8ec94af6b2bf798aa9aea04ca6bf71e4946d6ef7` |
+| This build on mainnet since | slot 470279028 (2026-11-16 UTC), which added spend limits. Before it: slot 469633500 (2026-11-15 UTC); first deployed at slot 468318554 (2026-11-12 UTC). |
+| Mainnet build | this source built with `--features mainnet --arch v3`: 162,176 bytes, sha256 `3a2327672d17613007c573055c5e76787464e2981edc8431de6fd41045002187` |
+| Devnet build | the same source without the feature: sha256 `1f787be2c1738d0ae31b5d7a1cfa029608665dd59546537bad287617ca1ef365` |
 
 The two builds differ in one byte of what members sign (the cluster), so an approval given on one
 network is no signature on the other.
@@ -39,8 +39,8 @@ network is no signature on the other.
 ```sh
 cargo build-sbf --arch v3 --features mainnet
 solana program dump -u mainnet-beta 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK onchain.so
-head -c 147168 onchain.so | shasum -a 256          # the account is padded with zeros after the program
-tail -c +147169 onchain.so | tr -d '\000' | wc -c  # must print 0: nothing but zeros after the program
+head -c 162176 onchain.so | shasum -a 256          # the account may be padded with zeros after the program
+tail -c +162177 onchain.so | tr -d '\000' | wc -c  # must print 0: nothing but zeros after the program
 shasum -a 256 target/deploy/redacted_pq_vault.so   # must print the same hash
 solana program show -u mainnet-beta 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK   # who can upgrade it, and when it last changed
 ```
@@ -53,7 +53,7 @@ toolchain can give other bytes for the same source.
 ```sh
 cargo build-sbf                          # the test build (default architecture, devnet cluster byte)
 (cd test-pool && cargo build-sbf)        # a stand-in program the swap tests load
-cargo test                               # 73 tests, run in a local test machine (mollusk)
+cargo test                               # 77 tests, run in a local test machine (mollusk)
 cargo build-sbf --features mainnet && cargo test --features mainnet   # the same with the mainnet byte
 ```
 

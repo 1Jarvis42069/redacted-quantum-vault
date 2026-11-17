@@ -76,6 +76,14 @@ pub enum VaultError {
     StillCounts = 64,
     /// CreateMultisig: the vault's id was not made for the device that pays (create_multisig.rs).
     NotCreator = 65,
+    /// ExecuteExec: a vault holding (the vault's SOL, a token account it owns, a stake account it controls) lost more
+    /// than the spend limit the members approved for it, or anything at all when they set none (execute.rs).
+    SpendLimitExceeded = 66,
+    /// Exec payload version 3: the spend-limit table is malformed (P15, payload.rs).
+    BadLimit = 67,
+    /// ExecuteExec: a vault token account the proposal writes holds a Token-2022 confidential balance, which the spend
+    /// limits cannot measure; such an account cannot be written by a proposal (execute.rs `holding`).
+    ConfidentialUnsupported = 68,
 }
 
 impl From<VaultError> for ProgramError {

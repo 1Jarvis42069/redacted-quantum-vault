@@ -18,6 +18,10 @@ pub struct ExecView<'a> {
     /// Version 2 only: bytes of instruction data left open at approval and supplied at ExecuteExec (§3.1a).
     pub n_fill: usize,
     fills_off: usize,
+    /// Version 3 only: the spend limits the members approved, `n_lim` × (key index u8, most it may lose u64), sorted
+    /// by index. A writable vault holding with no entry may not lose anything (execute.rs `check_limits`).
+    pub n_lim: usize,
+    lim_off: usize,
 }
 
 /// One open range, resolved: `off` is a position in the payload.
@@ -44,7 +48,7 @@ fn bad() -> ProgramError {
 impl<'a> ExecView<'a> {
     /// Structural parse: version, counts, bounds (P1, P2, P7 shape, P13, P14). Policy rules live in `validate`.
     pub fn parse(p: &'a [u8]) -> Result<Self, ProgramError> {
-        if p.len() < 2 || (p[0] != 1 && p[0] != 2) {
+        if p.len() < 2 || !(1..=3).contains(&p[0]) {
             return Err(bad()); // P1
         }
         let n_keys = p[1] as usize;
@@ -61,14 +65,14 @@ impl<'a> ExecView<'a> {
         if n_ix == 0 || n_ix > MAX_IX {
             return Err(bad()); // P7
         }
-        let mut v = ExecView { p, n_keys, keys_off, flags_off, n_ix, ix_off: n_ix_off + 1, n_fill: 0, fills_off: 0 };
+        let mut v = ExecView { p, n_keys, keys_off, flags_off, n_ix, ix_off: n_ix_off + 1, n_fill: 0, fills_off: 0, n_lim: 0, lim_off: 0 };
         // Walk once to prove every instruction is in bounds and the cursor ends exactly at the end (P7, P13).
         let mut cur = v.ix_off;
         for _ in 0..n_ix {
             let (_, next) = v.ix_at(cur)?;
             cur = next;
         }
-        if p[0] == 2 {
+        if p[0] >= 2 {
             // Trailer: n_fill | n_fill × (ix u8, offset u16, len u16) | annex_len u16 | annex. The annex is never read here.
             if cur + 1 > p.len() {
                 return Err(bad());
@@ -89,6 +93,24 @@ impl<'a> ExecView<'a> {
             }
             cur += annex;
             v.fills()?; // P14
+        }
+        if p[0] == 3 {
+            // Spend limits: n_lim | n_lim × (key index u8, max u64), indices strictly ascending and in range (P15).
+            if cur + 1 > p.len() {
+                return Err(bad());
+            }
+            v.n_lim = p[cur] as usize;
+            v.lim_off = cur + 1;
+            cur = v.lim_off + 9 * v.n_lim;
+            if v.n_lim > n_keys || cur > p.len() {
+                return Err(VaultError::BadLimit.into());
+            }
+            for k in 0..v.n_lim {
+                let i = p[v.lim_off + 9 * k] as usize;
+                if i >= n_keys || (k > 0 && i <= p[v.lim_off + 9 * (k - 1)] as usize) {
+                    return Err(VaultError::BadLimit.into());
+                }
+            }
         }
         if cur != p.len() {
             return Err(VaultError::TrailingBytes.into()); // P13
@@ -123,6 +145,11 @@ impl<'a> ExecView<'a> {
             return Err(VaultError::BadFill.into()); // an entry out of order or naming no instruction is never reached
         }
         Ok((out, total))
+    }
+
+    /// The most committed key `i` may lose in this execution (0 when the members set no limit for it).
+    pub fn limit(&self, i: usize) -> u64 {
+        (0..self.n_lim).find(|k| self.p[self.lim_off + 9 * k] as usize == i).map_or(0, |k| rd_u64(self.p, self.lim_off + 9 * k + 1))
     }
 
     #[inline(always)]

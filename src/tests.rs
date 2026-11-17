@@ -6,7 +6,7 @@ mod tests {
 
     use mollusk_svm::{program::keyed_account_for_system_program, Mollusk};
     use solana_sdk::{
-        account::{AccountSharedData, ReadableAccount},
+        account::{AccountSharedData, ReadableAccount, WritableAccount},
         instruction::{AccountMeta, Instruction, InstructionError},
         pubkey::Pubkey,
         system_program,
@@ -320,6 +320,17 @@ mod tests {
         p.extend_from_slice(annex);
         p
     }
+    /// Version 3: version 2's trailer, then the spend limits (committed key index, most it may lose).
+    fn exec_payload_v3(keys: &[(Pubkey, u8)], ixs: &[(u8, Vec<u8>, Vec<u8>)], fills: &[(u8, u16, u16)], annex: &[u8], limits: &[(u8, u64)]) -> Vec<u8> {
+        let mut p = exec_payload_v2(keys, ixs, fills, annex);
+        p[0] = 3;
+        p.push(limits.len() as u8);
+        for (i, max) in limits {
+            p.push(*i);
+            p.extend_from_slice(&max.to_le_bytes());
+        }
+        p
+    }
     fn sol_transfer(lamports: u64) -> Vec<u8> {
         let mut d = 2u32.to_le_bytes().to_vec();
         d.extend_from_slice(&lamports.to_le_bytes());
@@ -327,7 +338,7 @@ mod tests {
     }
     /// vault → dest SOL transfer through the System program.
     fn transfer_payload(e: &Env, dest: Pubkey, lamports: u64) -> Vec<u8> {
-        exec_payload(&[(e.vault, 3), (dest, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(lamports))])
+        exec_payload_v3(&[(e.vault, 3), (dest, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(lamports))], &[], &[], &[(0, lamports)])
     }
     fn transfer_keys(e: &Env, dest: Pubkey) -> Vec<(Pubkey, bool)> {
         vec![(e.vault, true), (dest, true), (system_program::id(), false)]
@@ -603,6 +614,7 @@ mod tests {
             &[(0, 1, 192), (0, 200, 4)],
             annex,
         );
+        let p = { let mut q = p; q[0] = 3; q.push(1); q.push(0); q.extend_from_slice(&SOL.to_le_bytes()); q }; // spend limit: the vault may lose SOL
         (p, vec![(e.vault, true), (dest, true), (system_program::id(), false), (pool, false)])
     }
 
@@ -643,22 +655,31 @@ mod tests {
         let mut e = Env::new();
         e.create(2, 3, 0, &[system_program::id()]);
         let dest = Pubkey::new_unique();
-        e.propose(ix::PROPOSE_EXEC, 1, &transfer_payload(&e, dest, SOL)).expect("propose v1");
+        let v1 = exec_payload(&[(e.vault, 3), (dest, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(SOL))]);
+        e.propose(ix::PROPOSE_EXEC, 1, &v1).expect("propose v1");
         e.approve(1, 0).expect("approve 0");
         e.approve(1, 1).expect("approve 1");
         assert_eq!(e.run(&e.execute_fill_ix(1, &transfer_keys(&e, dest), &[1])), Err(err(VaultError::MalformedData)));
-        e.run(&e.execute_ix(1, &transfer_keys(&e, dest))).expect("execute v1");
-
-        let mut v2 = transfer_payload(&e, dest, SOL);
-        v2[0] = 2;
-        assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &v2), Err(err(VaultError::MalformedPayload)), "version 2 needs its trailer");
-        let v2 = exec_payload_v2(&[(e.vault, 3), (dest, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(SOL))], &[], b"note");
-        e.propose(ix::PROPOSE_EXEC, 2, &v2).expect("propose v2 without open ranges");
+        // Spend limits (owner 2026-11-16): a version 1 or 2 payload carries none, so the vault may lose nothing.
+        assert_eq!(e.run(&e.execute_ix(1, &transfer_keys(&e, dest))), Err(err(VaultError::SpendLimitExceeded)), "a v1 payment fails closed");
+        e.now(T0 + CANCEL_DELAY_SECS + 1);
+        e.run(&e.cancel_ix(1, Some(e.proposer))).expect("cancel");
+        e.propose(ix::PROPOSE_EXEC, 2, &transfer_payload(&e, dest, SOL)).expect("propose v3");
         e.approve(2, 0).expect("approve 0");
         e.approve(2, 1).expect("approve 1");
         assert_eq!(e.run(&e.execute_fill_ix(2, &transfer_keys(&e, dest), &[1])), Err(err(VaultError::MalformedData)));
-        e.run(&e.execute_ix(2, &transfer_keys(&e, dest))).expect("execute v2");
-        assert_eq!(e.lamports(&dest), 2 * SOL);
+        e.run(&e.execute_ix(2, &transfer_keys(&e, dest))).expect("execute v3");
+
+        let mut v2 = exec_payload(&[(e.vault, 3), (dest, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(SOL))]);
+        v2[0] = 2;
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 3, &v2), Err(err(VaultError::MalformedPayload)), "version 2 needs its trailer");
+        let v2 = exec_payload_v2(&[(e.vault, 3), (dest, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(SOL))], &[], b"note");
+        e.propose(ix::PROPOSE_EXEC, 3, &v2).expect("propose v2 without open ranges");
+        e.approve(3, 0).expect("approve 0");
+        e.approve(3, 1).expect("approve 1");
+        assert_eq!(e.run(&e.execute_fill_ix(3, &transfer_keys(&e, dest), &[1])), Err(err(VaultError::MalformedData)));
+        assert_eq!(e.run(&e.execute_ix(3, &transfer_keys(&e, dest))), Err(err(VaultError::SpendLimitExceeded)), "a v2 payment fails closed too");
+        assert_eq!(e.lamports(&dest), SOL, "only the v3 payment went through");
     }
 
     #[test]
@@ -697,10 +718,123 @@ mod tests {
         extra.push(0);
         assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &extra), Err(err(VaultError::TrailingBytes)));
         assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &good[..good.len() - 1]), Err(err(VaultError::MalformedPayload)), "annex shorter than its length");
-        let mut v3 = good.clone();
-        v3[0] = 3;
-        assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &v3), Err(err(VaultError::MalformedPayload)));
+        let mut v4 = good.clone();
+        v4[0] = 4;
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &v4), Err(err(VaultError::MalformedPayload)));
         e.propose(ix::PROPOSE_EXEC, 2, &good).expect("well-formed");
+    }
+
+    #[test]
+    fn spend_limits_bind_what_the_vault_may_lose() {
+        let mut e = Env::new();
+        e.create(2, 3, 0, &[system_program::id()]);
+        let dest = Pubkey::new_unique();
+        let keys = [(e.vault, 3), (dest, 1), (system_program::id(), 0)];
+        let pay = |n: u64| (2u8, vec![0u8, 1], sol_transfer(n));
+        // Table shape (P15): indices in range, strictly ascending, at most one per key.
+        let bad = Err(err(VaultError::BadLimit));
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(3, SOL)])), bad, "no such key");
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(1, 1), (0, SOL)])), bad, "out of order");
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(0, 1), (0, SOL)])), bad, "twice");
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(0, 1), (1, 1), (2, 1), (2, 1)])), bad, "more entries than keys");
+        let mut short = exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(0, SOL)]);
+        short.pop();
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &short), bad, "table cut short");
+        let mut long = exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(0, SOL)]);
+        long.push(0);
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &long), Err(err(VaultError::TrailingBytes)));
+
+        // A payment one lamport over its limit fails as a whole; nothing moves, the proposal stays open.
+        e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(0, SOL - 1)])).expect("propose");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let before = e.lamports(&e.vault);
+        assert_eq!(e.run(&e.execute_ix(1, &transfer_keys(&e, dest))), Err(err(VaultError::SpendLimitExceeded)));
+        assert_eq!((e.lamports(&e.vault), e.lamports(&dest)), (before, 0));
+        e.now(T0 + CANCEL_DELAY_SECS + 1); // an approved proposal can be cancelled an hour after its last approval
+        e.run(&e.cancel_ix(1, Some(e.proposer))).expect("cancel");
+        // Exactly at the limit goes through; a limit on a key that is not the vault's leaves the vault at zero.
+        e.propose(ix::PROPOSE_EXEC, 2, &exec_payload_v3(&keys, &[pay(SOL)], &[], &[], &[(1, u64::MAX)])).expect("propose");
+        e.approve(2, 0).unwrap();
+        e.approve(2, 1).unwrap();
+        assert_eq!(e.run(&e.execute_ix(2, &transfer_keys(&e, dest))), Err(err(VaultError::SpendLimitExceeded)), "the limit is per account: dest's does not cover the vault");
+        e.now(T0 + 2 * (CANCEL_DELAY_SECS + 1));
+        e.run(&e.cancel_ix(2, Some(e.proposer))).expect("cancel");
+        e.propose(ix::PROPOSE_EXEC, 3, &exec_payload_v3(&keys, &[pay(SOL / 2), pay(SOL / 2)], &[], &[], &[(0, SOL)])).expect("propose");
+        e.approve(3, 0).unwrap();
+        e.approve(3, 1).unwrap();
+        e.run(&e.execute_ix(3, &transfer_keys(&e, dest))).expect("two payments that add up to exactly the limit");
+        assert_eq!((e.lamports(&e.vault), e.lamports(&dest)), (before - SOL, SOL));
+    }
+
+    #[test]
+    fn spend_limits_bind_token_balances_too() {
+        let mut e = Env::new();
+        e.add_token();
+        e.create(2, 3, 0, &[token_program()]);
+        let (mint, src, dst) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+        e.acc.insert(mint, mint_account());
+        e.acc.insert(src, token_account(&mint, &e.vault, 1_000));
+        e.acc.insert(dst, token_account(&mint, &Pubkey::new_unique(), 0));
+        let keys = [(e.vault, 2), (src, 1), (dst, 1), (token_program(), 0)];
+        let mut d = vec![3u8]; // Token Transfer, 700 units, the vault as owner
+        d.extend_from_slice(&700u64.to_le_bytes());
+        let ixs = [(3u8, vec![1u8, 2, 0], d)];
+        let run_keys = vec![(e.vault, false), (src, true), (dst, true), (token_program(), false)];
+        e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &ixs, &[], &[], &[(1, 699)])).expect("propose");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        assert_eq!(e.run(&e.execute_ix(1, &run_keys)), Err(err(VaultError::SpendLimitExceeded)), "700 out of the vault's token account against a limit of 699");
+        e.now(T0 + CANCEL_DELAY_SECS + 1);
+        e.run(&e.cancel_ix(1, Some(e.proposer))).expect("cancel");
+        e.propose(ix::PROPOSE_EXEC, 2, &exec_payload_v3(&keys, &ixs, &[], &[], &[(1, 700)])).expect("propose");
+        e.approve(2, 0).unwrap();
+        e.approve(2, 1).unwrap();
+        e.run(&e.execute_ix(2, &run_keys)).expect("700 against a limit of 700");
+        assert_eq!(rd_u64(e.get(&dst).data(), 64), 700);
+    }
+
+    /// Review 2026-11-16 round 1: SOL in a vault token account counts (beyond its rent), and minting a token whose mint
+    /// authority is the vault counts as a loss the members must allow.
+    #[test]
+    fn spend_limits_count_token_account_sol_and_new_supply() {
+        let mut e = Env::new();
+        e.add_token();
+        e.create(2, 3, 0, &[token_program()]);
+        let (mint, acc, thief) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+        let mut m = mint_account();
+        { let mut d = m.data().to_vec(); d[0] = 1; d[4..36].copy_from_slice(e.vault.as_ref()); d[36..44].copy_from_slice(&1_000u64.to_le_bytes()); m.set_data_from_slice(&d); }
+        e.acc.insert(mint, m);
+        let mut t = token_account(&mint, &e.vault, 0);
+        t.set_lamports(SOL + 2_039_280); // a full SOL parked on an empty token account, beyond its rent
+        e.acc.insert(acc, t);
+        e.acc.insert(thief, AccountSharedData::new(0, 0, &system_program::id()));
+        // Close the empty account to someone else: amount 0 → 0, but the SOL leaves. Refused whatever the table says about the amount.
+        let keys = [(e.vault, 2), (acc, 1), (thief, 1), (token_program(), 0)];
+        e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[(3u8, vec![1u8, 2, 0], vec![9u8])], &[], &[], &[(1, u64::MAX)])).expect("propose");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        assert_eq!(e.run(&e.execute_ix(1, &[(e.vault, false), (acc, true), (thief, true), (token_program(), false)])), Err(err(VaultError::SpendLimitExceeded)), "1 SOL out of an empty token account");
+        e.now(T0 + CANCEL_DELAY_SECS + 1);
+        e.run(&e.cancel_ix(1, Some(e.proposer))).expect("cancel");
+        // Mint 500 more of a token whose mint authority is the vault into someone's account: a loss of 500 of what it may mint.
+        let other = Pubkey::new_unique();
+        e.acc.insert(other, token_account(&mint, &thief, 0));
+        let mut d = vec![7u8];
+        d.extend_from_slice(&500u64.to_le_bytes());
+        let mkeys = [(e.vault, 2), (mint, 1), (other, 1), (token_program(), 0)];
+        let run = vec![(e.vault, false), (mint, true), (other, true), (token_program(), false)];
+        e.propose(ix::PROPOSE_EXEC, 2, &exec_payload_v3(&mkeys, &[(3u8, vec![1u8, 2, 0], d.clone())], &[], &[], &[(1, 499)])).expect("propose");
+        e.approve(2, 0).unwrap();
+        e.approve(2, 1).unwrap();
+        assert_eq!(e.run(&e.execute_ix(2, &run)), Err(err(VaultError::SpendLimitExceeded)), "minting 500 against a limit of 499");
+        e.now(T0 + 2 * (CANCEL_DELAY_SECS + 1));
+        e.run(&e.cancel_ix(2, Some(e.proposer))).expect("cancel");
+        e.propose(ix::PROPOSE_EXEC, 3, &exec_payload_v3(&mkeys, &[(3u8, vec![1u8, 2, 0], d)], &[], &[], &[(1, 500)])).expect("propose");
+        e.approve(3, 0).unwrap();
+        e.approve(3, 1).unwrap();
+        e.run(&e.execute_ix(3, &run)).expect("minting 500 against a limit of 500");
+        assert_eq!(rd_u64(e.get(&other).data(), 64), 500);
     }
 
     #[test]
@@ -1335,7 +1469,7 @@ mod tests {
         longer.data[1 + 33 + WOTS_SIG_LEN + 8..][..8].copy_from_slice(&(until + 1).to_le_bytes());
         assert_eq!(e.run(&longer), Err(err(VaultError::BadSignature)), "a later expiry than the member signed for");
         // Only a settings change: a payment the member signed as a payment is not opened here.
-        let pay = transfer_payload(&e, Pubkey::new_unique(), SOL);
+        let pay = exec_payload(&[(e.vault, 3), (Pubkey::new_unique(), 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(SOL))]);
         assert_eq!(e.run(&e.member_open_ix(device, KIND_EXEC, 1, until, &pay, 1, master(1, 0))), Err(err(VaultError::TrailingBytes)), "its bytes are read as a settings change, and are none");
         // The whole change comes in this one instruction; a signature alone, or an upload to be finished later, is refused.
         let mut upload = good.clone();
@@ -2779,6 +2913,63 @@ mod tests {
     }
 
     const T22_FIXTURE: &str = "test-fixtures/spl-token-2022/spl_token_2022.so";
+
+    /// Review 2026-11-16 rounds 2-3, with the real Token-2022 program: a vault-controlled fee mint. Handing the
+    /// fee-withdraw authority away is refused; withdrawing fees withheld on someone else's account, or SOL parked on
+    /// the mint, needs a limit.
+    #[test]
+    fn spend_limits_cover_token_2022_fees_and_mint_sol() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED spend_limits_cover_token_2022_fees_and_mint_sol: {T22_FIXTURE} is missing");
+            return;
+        };
+        let mut e = Env::new();
+        e.m.add_program_with_elf_and_loader(&t22(), &elf, &mollusk_svm::program::loader_keys::LOADER_V3);
+        e.acc.insert(t22(), mollusk_svm::program::create_program_account_loader_v3(&t22()));
+        e.create(2, 3, 0, &[t22()]);
+        let (mint, src, dst, thief) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+        // TransferFeeConfig: config authority, withdraw authority (the vault), withheld 0, two fee settings (0 bps).
+        let fee_cfg = [vec![0u8; 32], e.vault.to_bytes().to_vec(), vec![0u8; 8], vec![0u8; 36]].concat();
+        let mut md = mint_2022_data(&[(1, fee_cfg)]);
+        md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref()); // mint authority: the vault
+        let mut m = owned(&md, &t22());
+        m.set_lamports(m.lamports() + SOL); // a SOL parked on the mint, beyond its rent
+        e.acc.insert(mint, m);
+        let fee_acct = |owner: &Pubkey, withheld: u64| { let mut d = token_account(&mint, owner, 0).data().to_vec(); d.push(2); d.extend(2u16.to_le_bytes()); d.extend(8u16.to_le_bytes()); d.extend(withheld.to_le_bytes()); owned(&d, &t22()) };
+        e.acc.insert(src, fee_acct(&Pubkey::new_unique(), 1_000)); // someone else's account, 1,000 withheld for the vault to withdraw
+        e.acc.insert(dst, fee_acct(&thief, 0));
+        e.acc.insert(thief, AccountSharedData::new(0, 0, &system_program::id()));
+        let mut n = 0u64;
+        let mut try_it = |e: &mut Env, keys: &[(Pubkey, u8)], ixs: &[(u8, Vec<u8>, Vec<u8>)], limits: &[(u8, u64)], run: &[(Pubkey, bool)]| {
+            n += 1;
+            e.now(T0 + n as i64 * (CANCEL_DELAY_SECS + 1));
+            e.propose(ix::PROPOSE_EXEC, n, &exec_payload_v3(keys, ixs, &[], &[], limits)).expect("propose");
+            let (x, y) = [(0, 1), (1, 2), (0, 2)][(n % 3) as usize]; // spread the approvals: each test member has only a few one-time keys
+            e.approve(n, x).unwrap();
+            e.approve(n, y).unwrap();
+            let r = e.run(&e.execute_ix(n, run));
+            if r.is_err() { e.now(T0 + (n as i64 + 1) * (CANCEL_DELAY_SECS + 1) - 1); e.run(&e.cancel_ix(n, Some(e.proposer))).expect("cancel"); }
+            r
+        };
+        // 1. SetAuthority(WithheldWithdraw = 5) from the vault to the thief.
+        let set = [vec![6u8, 5, 1], thief.to_bytes().to_vec()].concat();
+        let keys = [(e.vault, 2), (mint, 1), (t22(), 0)];
+        let run = vec![(e.vault, false), (mint, true), (t22(), false)];
+        assert_eq!(try_it(&mut e, &keys, &[(2u8, vec![1u8, 0], set)], &[], &run), Err(err(VaultError::TokenAuthorityChanged)), "fee-withdraw authority handed away");
+        let renounce = vec![6u8, 5, 0]; // SetAuthority(WithheldWithdraw, None): the fees could never be collected again
+        assert_eq!(try_it(&mut e, &keys, &[(2u8, vec![1u8, 0], renounce)], &[], &run), Err(err(VaultError::TokenAuthorityChanged)), "fee-withdraw authority given up");
+        // 2. WithdrawWithheldTokensFromAccounts (26, 3): 1,000 from someone's account to the thief's, with the vault as authority.
+        let keys = [(e.vault, 2), (mint, 0), (dst, 1), (src, 1), (t22(), 0)];
+        let run = vec![(e.vault, false), (mint, false), (dst, true), (src, true), (t22(), false)];
+        let wd = (4u8, vec![1u8, 2, 0, 3], vec![26u8, 3, 1]);
+        assert_eq!(try_it(&mut e, &keys, &[wd.clone()], &[], &run), Err(err(VaultError::SpendLimitExceeded)), "1,000 withheld fees out with no limit");
+        try_it(&mut e, &keys, &[wd], &[(3, 1_000)], &run).expect("the same with a limit of 1,000");
+        assert_eq!(rd_u64(e.get(&dst).data(), 64), 1_000);
+        // 3. WithdrawExcessLamports (38): the SOL parked on the mint, to the thief.
+        let keys = [(e.vault, 2), (mint, 1), (thief, 1), (t22(), 0)];
+        let run = vec![(e.vault, false), (mint, true), (thief, true), (t22(), false)];
+        assert_eq!(try_it(&mut e, &keys, &[(3u8, vec![1u8, 2, 0], vec![38u8])], &[(1, u64::MAX)], &run), Err(err(VaultError::SpendLimitExceeded)), "1 SOL off a vault-controlled mint, whatever the table");
+    }
 
     /// With the real Token-2022 program (test-fixtures/spl-token-2022/, dumped from chain like the classic one):
     /// a swap from a classic token, and one between two Token-2022 tokens, through a stand-in market.
