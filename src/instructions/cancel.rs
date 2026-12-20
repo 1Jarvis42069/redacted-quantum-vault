@@ -9,7 +9,8 @@
 //! of a proposal nobody approved (propose.rs, release_unapproved). It logs this file's event with that letter.
 //! A cancel changes no member key: every key that signed was replaced when its approval was counted (approve.rs),
 //! and a signature that was never counted is dealt with by Retire.
-use pinocchio::{account_info::AccountInfo, log::sol_log_data, program_error::ProgramError, ProgramResult};
+use crate::compat::{AccountInfoExt, sol_log_data};
+use pinocchio::{AccountView as AccountInfo, error::ProgramError, ProgramResult};
 
 use crate::{
     error::VaultError,
@@ -28,16 +29,16 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     let nonce = rd_u64(data, 0);
     let t = now()?;
     let (case, approved) = {
-        let mut cfg = config.try_borrow_mut_data()?;
-        check_config(config.key(), config.owner(), &cfg)?;
-        let p = proposal.try_borrow_data()?;
-        check_proposal(config.key(), &cfg, proposal.owner(), &p)?;
-        let b = buffer.try_borrow_data()?;
-        check_buffer(proposal.key(), &p, buffer.key(), buffer.owner(), &b)?;
+        let mut cfg = config.try_borrow_mut()?;
+        check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
+        let p = proposal.try_borrow()?;
+        check_proposal(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
+        let b = buffer.try_borrow()?;
+        check_buffer(proposal.address().as_array(), &p, buffer.address().as_array(), buffer.owner_bytes(), &b)?;
         if rd_u64(&p, P_NONCE) != nonce {
             return Err(VaultError::NonceMismatch.into());
         }
-        if recipient.key() != key_at(&p, P_PROPOSER) {
+        if recipient.address().as_array() != key_at(&p, P_PROPOSER) {
             return Err(VaultError::WrongRentRecipient.into());
         }
         let count = p[P_COUNT];
@@ -47,7 +48,7 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
             b'U'
         } else {
             let who = accounts.get(4).ok_or(VaultError::NotProposer)?;
-            let listed = (0..cfg[C_PROPOSER_COUNT] as usize).any(|i| key_at(&cfg, C_PROPOSERS + 32 * i) == who.key());
+            let listed = (0..cfg[C_PROPOSER_COUNT] as usize).any(|i| key_at(&cfg, C_PROPOSERS + 32 * i) == who.address().as_array());
             if !who.is_signer() || !listed {
                 return Err(VaultError::NotProposer.into());
             }

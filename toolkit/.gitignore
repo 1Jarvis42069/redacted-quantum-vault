@@ -1,0 +1,31 @@
+node_modules
+.next
+dist
+.turbo
+*.log
+.env
+.env.local
+.DS_Store
+
+# --- appended by pre-audit baseline ---
+target/
+.data/
+apps/web/.data/
+*.zip
+.turbo/
+private_vote/
+
+# TypeScript incremental build cache
+*.tsbuildinfo
+
+apps/web/.tmp-e2e/
+
+# pool program source copy and build output (see localnet/build-elf.sh)
+localnet/pool-src/
+localnet/out/
+localnet/v6-real-deposit/out/
+
+# vault program source copy (see localnet/build-vault-elf.sh)
+localnet/vault-src/
+localnet/v7-trader-mcp/out/
+localnet/v7-handover/out/

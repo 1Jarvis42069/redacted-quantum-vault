@@ -167,7 +167,7 @@ Two `deep-audit` passes (multi-agent adversarial + source verification).
 - **MEDIUM:** `create_multisig` didn't validate leaves. **Fixed:** same helper.
 - **LOW (L-1):** proposal PDA not re-derived. **Fixed:** `assert_proposal_pda`.
 
-**Round 3 (independent external pass, "Grok") — no new CRITICAL/HIGH; all prior
+**Round 3 (independent external pass, "reviewer") — no new CRITICAL/HIGH; all prior
 fixes re-confirmed.** Hygiene/defense-in-depth items it raised, now addressed:
 - **Removed the single-sig vault** (ix 0-2) and the checksum-less crate entirely
   (binary 58 KB → 52 KB).

@@ -5,7 +5,8 @@
 //! Funds live in a separate SYSTEM-owned vault PDA [config, "vault"] (v3 kept SOL in the config itself, which
 //! can't be the `from` of a System transfer or own token accounts for a swap).
 
-use pinocchio::{program_error::ProgramError, pubkey::Pubkey};
+use crate::compat::Pubkey;
+use pinocchio::error::ProgramError;
 
 use crate::error::VaultError;
 
@@ -40,11 +41,36 @@ pub const UPLOAD_WINDOW_SECS: i64 = 3_600;
 /// number, but its transaction names the accounts of the proposal it replaces and of the number that comes next.
 /// Now those hold for 120 s after every re-open, and in that time the member's open replaces the proposal in the slot.
 pub const COUNT0_CANCEL_MIN_AGE_SECS: i64 = 120;
+#[cfg(test)] // V7 (owner 12-10): no longer a rule; tests keep it as a 7-day value.
 pub const GOV_MIN_TIME_LOCK_SECS: u32 = 604_800; // 7 d (DECISION-4)
+/// D2 (council item 6b): the guard our own vaults set at creation (owner 11-27: "for us yes, for any other vault creator
+/// it is their choice"). The program reads each vault's own guard (v5.rs C_AUTH_MIN); this value is what the site
+/// and SDK preset, and what the tests use.
+pub const AUTH_MIN_LOCK_SECS: u32 = 86_400; // 24 h
 
-/// The governance vault that may hold the upgrade authority (§2.11). `None` until the governance multisig id
-/// is fixed at deploy: the loader is then never allowed. Deliberately an Option, never an all-zero sentinel.
-pub const GOVERNANCE_CONFIG: Option<Pubkey> = None;
+/// GOV-POINTER.md (owner 12-12): no governance address is compiled in. The governance vault is the one the governance
+/// pointer names, the account PDA ["governance"] of this program (instructions/gov.rs): set once by the upgrade
+/// authority (InitGovernance), then moved only by SetGovernance (37), one step of the current governance vault's
+/// own proposal (V7 r4, DESIGN-HANDOVER-SIMPLE.md). Layout (GOV_SPACE bytes, unchanged since V7 r3): type 5, bump, two
+/// reserved bytes, the current (config, vault) pair, then reserved bytes to the end. The reserved ranges held the r3
+/// offer, previous pair and program lists; a handover zeroes them, and nothing reads them.
+pub const GOV_SEED: &[u8] = b"governance";
+/// GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx, the pointer's address (bump 250); the same on every cluster, as the
+/// program id is. Re-derived by `gov_pointer_is_the_pda` and by the mainnet release guard (hatch.rs).
+pub const GOV_POINTER: Pubkey = [226, 159, 204, 173, 247, 129, 95, 17, 121, 188, 96, 213, 204, 140, 73, 156, 40, 219, 129, 87, 213, 11, 211, 158, 251, 66, 154, 109, 25, 232, 253, 113];
+pub const TYPE_GOV: u8 = 5;
+pub const G_TYPE: usize = 0;
+pub const G_BUMP: usize = 1;
+pub const G_RESERVED_A: usize = 2;
+pub const G_CONFIG: usize = 4;
+pub const G_VAULT: usize = 36;
+pub const G_RESERVED_B: usize = 68;
+/// 452 B, as V7 r3 made it, so a pointer made before r4 still reads (check_pointer) and none needs resizing.
+pub const GOV_SPACE: usize = 452;
+/// Tests only: the config the suite creates with creator [0xA1; 32] and salt [0x60; 32] (tests.rs, `Env::governance`),
+/// which the tests' pointer names. Nobody holds a key for that creator, so no one can create this vault on a live cluster.
+#[cfg(test)]
+pub const TEST_GOVERNANCE_CONFIG: Pubkey = [17, 31, 25, 99, 179, 103, 176, 252, 43, 109, 168, 104, 135, 163, 9, 162, 226, 102, 37, 226, 168, 247, 2, 124, 1, 185, 22, 61, 80, 161, 205, 236];
 
 // Message layout 5 (2026-11-11): bytes 133..165 are what the signer's seat carries next, byte 210 is the seat.
 // A signature made over the earlier layout (the proposer's choice of everyone's next keys) can never be read as one.
@@ -53,7 +79,7 @@ pub const DOMAIN_TAG: &[u8; 28] = b"redacted-pq-vault:approve:v5";
 /// the same on devnet and mainnet, so without it an approval given on one could be replayed on the other.
 /// Mainnet build: `--features mainnet`.
 pub const CLUSTER: u8 = if cfg!(feature = "mainnet") { 1 } else { 0 };
-/// A vault's id is sha256(ID_TAG ‖ the address of the device that creates it ‖ a 32-byte salt): create_multisig.rs.
+/// A vault's id is sha256(ID_TAG ‖ the address of the device that creates it ‖ a 32-byte salt): create5.rs.
 pub const ID_TAG: &[u8; 23] = b"redacted-pq-vault:id:v1";
 pub const VAULT_SEED: &[u8] = b"vault";
 pub const BUFFER_SEED: &[u8] = b"buffer";
@@ -75,6 +101,13 @@ pub const SYSTEM_PROGRAM: Pubkey = [0u8; 32];
 pub const BPF_LOADER_1: Pubkey = [2, 168, 246, 145, 78, 136, 161, 107, 189, 35, 149, 133, 95, 100, 4, 217, 180, 244, 86, 183, 130, 27, 176, 20, 87, 73, 66, 140, 0, 0, 0, 0];
 pub const BPF_LOADER_2: Pubkey = [2, 168, 246, 145, 78, 136, 161, 110, 57, 90, 225, 40, 148, 143, 250, 105, 86, 147, 55, 104, 24, 221, 71, 67, 82, 33, 243, 198, 0, 0, 0, 0];
 pub const BPF_LOADER_UPGRADEABLE: Pubkey = [2, 168, 246, 145, 78, 136, 161, 176, 226, 16, 21, 62, 247, 99, 174, 43, 0, 194, 185, 61, 22, 193, 36, 210, 192, 83, 122, 16, 4, 128, 0, 0];
+/// Loader PDA derived from [crate::ID]; identical on both clusters. The SDK-derived
+/// address is checked in governance_can_extend_only_its_own_program.
+/// Size of a ProgramData account's metadata (tag u32, slot u64, Option<authority>).
+pub const PROGRAMDATA_META: usize = 45;
+pub const SYSVAR_RENT: Pubkey = [6, 167, 213, 23, 25, 44, 92, 81, 33, 140, 201, 76, 61, 74, 241, 127, 88, 218, 238, 8, 155, 161, 253, 68, 227, 219, 217, 138, 0, 0, 0, 0];
+pub const SYSVAR_CLOCK: Pubkey = [6, 167, 213, 23, 24, 199, 116, 201, 40, 86, 99, 152, 105, 29, 94, 182, 139, 94, 184, 163, 155, 75, 109, 92, 115, 85, 91, 33, 0, 0, 0, 0];
+pub const OWN_PROGRAM_DATA: Pubkey = [162, 33, 28, 146, 131, 73, 187, 10, 39, 120, 61, 64, 136, 48, 60, 103, 115, 154, 65, 35, 150, 117, 8, 224, 83, 163, 121, 25, 226, 76, 96, 142];
 pub const LOADER_V4: Pubkey = [5, 18, 180, 17, 81, 81, 227, 122, 173, 10, 139, 197, 211, 136, 46, 123, 127, 218, 76, 243, 210, 192, 40, 200, 207, 131, 54, 24, 0, 0, 0, 0];
 pub const NATIVE_LOADER: Pubkey = [5, 135, 132, 191, 20, 139, 164, 40, 47, 176, 18, 87, 72, 136, 169, 241, 83, 160, 125, 173, 247, 101, 192, 69, 92, 154, 151, 3, 128, 0, 0, 0];
 pub const COMPUTE_BUDGET: Pubkey = [3, 6, 70, 111, 229, 33, 23, 50, 255, 236, 173, 186, 114, 195, 155, 231, 188, 140, 229, 187, 197, 247, 18, 107, 44, 67, 155, 58, 64, 0, 0, 0];
@@ -82,24 +115,26 @@ pub const ED25519_PRECOMPILE: Pubkey = [3, 125, 70, 214, 124, 147, 251, 190, 18,
 pub const SECP256K1_PRECOMPILE: Pubkey = [4, 198, 252, 32, 240, 80, 204, 240, 85, 132, 215, 33, 28, 159, 140, 245, 158, 193, 71, 133, 187, 22, 106, 30, 40, 48, 232, 18, 32, 0, 0, 0];
 pub const SECP256R1_PRECOMPILE: Pubkey = [6, 146, 13, 236, 47, 234, 113, 181, 183, 35, 129, 77, 116, 45, 169, 3, 28, 131, 231, 95, 219, 121, 93, 86, 142, 117, 71, 128, 32, 0, 0, 0];
 pub const TOKEN_PROGRAM: Pubkey = [6, 221, 246, 225, 215, 101, 161, 147, 217, 203, 225, 70, 206, 235, 121, 172, 28, 180, 133, 237, 95, 91, 55, 145, 58, 140, 245, 133, 126, 255, 0, 169];
+/// Associated Token Account program (ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL).
+pub const ASSOCIATED_TOKEN_PROGRAM: Pubkey = [140, 151, 37, 143, 78, 36, 137, 241, 187, 61, 16, 41, 20, 142, 13, 131, 11, 90, 19, 153, 218, 255, 16, 132, 4, 142, 123, 216, 219, 233, 248, 89];
 pub const TOKEN_2022_PROGRAM: Pubkey = [6, 221, 246, 225, 238, 117, 143, 222, 24, 66, 93, 188, 228, 108, 205, 218, 182, 26, 252, 77, 131, 185, 13, 39, 254, 189, 249, 40, 216, 161, 139, 252];
-/// Helius Rings shielded pool, ring1GaLCuJnkUMVkX2JeZLTTX17wKsV4fZmPVzXANW: the one program whose instructions may carry open bytes (P15).
-pub const RINGS_POOL: Pubkey = [12, 188, 181, 120, 174, 97, 37, 129, 50, 238, 175, 106, 193, 33, 192, 164, 43, 136, 162, 232, 79, 177, 30, 126, 45, 91, 160, 175, 209, 39, 49, 99];
 /// The native mint, So11111111111111111111111111111111111111112 (wrapped SOL; swap intents version 2, IN_/OUT_NATIVE).
 pub const NATIVE_MINT: Pubkey = [6, 155, 136, 87, 254, 171, 129, 132, 251, 104, 127, 99, 70, 24, 192, 53, 218, 196, 57, 220, 26, 235, 59, 85, 152, 160, 240, 0, 0, 0, 0, 1];
+/// A v5 SOL declaration at or above this (10^18 lamports, more than all the SOL there is) caps nothing: payload.rs
+/// `check_unbounded_sol` (audit r21 fix check, reviewer L1).
+pub const UNBOUNDED_SOL: u64 = 1_000_000_000_000_000_000;
+/// Token-2022's wrapped-SOL mint, 9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXejP (audit r21 reviewer F4).
+pub const NATIVE_MINT_2022: Pubkey = [131, 13, 252, 159, 222, 95, 230, 184, 170, 124, 4, 164, 118, 233, 30, 138, 198, 187, 38, 74, 173, 144, 250, 25, 201, 223, 73, 216, 92, 62, 91, 94];
 pub const STAKE_PROGRAM: Pubkey = [6, 161, 216, 23, 145, 55, 84, 42, 152, 52, 55, 189, 254, 42, 122, 178, 85, 127, 83, 92, 138, 120, 114, 43, 104, 164, 157, 192, 0, 0, 0, 0];
 
-/// Never a CPI target. The upgradeable loader is the one exception, and only for GOVERNANCE_CONFIG (rule P11).
+/// Never a CPI target. The upgradeable loader is the one exception, and only for the governance vault (rule P11);
+/// this program itself takes only SetGovernance (37, payload.rs `gov_op`).
 pub fn is_denied_program(key: &Pubkey) -> bool {
     key == &crate::ID
         || [&BPF_LOADER_1, &BPF_LOADER_2, &BPF_LOADER_UPGRADEABLE, &LOADER_V4, &NATIVE_LOADER, &COMPUTE_BUDGET,
             &ED25519_PRECOMPILE, &SECP256K1_PRECOMPILE, &SECP256R1_PRECOMPILE]
             .iter()
             .any(|p| *p == key)
-}
-
-pub fn is_governance(config: &Pubkey) -> bool {
-    matches!(GOVERNANCE_CONFIG, Some(g) if &g == config)
 }
 
 // ---- Config: 1,088 B, PDA [multisig_id] ----
@@ -262,8 +297,14 @@ pub fn advance_seat(cfg: &mut [u8], slot: usize, key: &[u8; 32], next: &[u8; 32]
     if is_zero32(next) {
         return Err(VaultError::LeafNotFresh.into());
     }
+    bump_seat_epoch(cfg, slot)?;
     cfg[C_LEAVES + 32 * slot..C_LEAVES + 32 * slot + 32].copy_from_slice(next);
-    let e = rd_u32(cfg, C_SLOT_EPOCH + 4 * slot).wrapping_add(1);
+    Ok(())
+}
+
+/// Invariant 5 (v4, M42): a seat epoch changes only by +1, checked; the operation fails rather than wrap.
+pub fn bump_seat_epoch(cfg: &mut [u8], slot: usize) -> Result<(), ProgramError> {
+    let e = rd_u32(cfg, C_SLOT_EPOCH + 4 * slot).checked_add(1).ok_or(ProgramError::ArithmeticOverflow)?;
     wr_u32(cfg, C_SLOT_EPOCH + 4 * slot, e);
     Ok(())
 }
@@ -281,3 +322,25 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     solana_nostd_sha256::hash(data)
 }
+
+/// sha256 over several slices without copying them together (one syscall; the v5 policy digest, v5.rs).
+#[cfg(target_os = "solana")]
+pub fn sha256v(vals: &[&[u8]]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    unsafe { pinocchio::syscalls::sol_sha256(vals.as_ptr() as *const u8, vals.len() as u64, out.as_mut_ptr()) };
+    out
+}
+#[cfg(not(target_os = "solana"))]
+pub fn sha256v(vals: &[&[u8]]) -> [u8; 32] {
+    solana_nostd_sha256::hash(&vals.concat())
+}
+
+#[cfg(all(feature = "mainnet", feature = "devnet"))]
+compile_error!("the mainnet and devnet features exclude each other");
+// localtest is the mollusk test build only (devnet cluster byte): never mixed with a deploy feature (audit r2, reviewer).
+#[cfg(all(feature = "localtest", any(feature = "mainnet", feature = "devnet")))]
+compile_error!("localtest is the local test build only: it excludes mainnet and devnet");
+// An on-chain build names what it is for (audit r1, reviewer): a plain `cargo build-sbf` would sign and verify with the
+// devnet cluster byte, so a mainnet deploy that forgot `--features mainnet` would take devnet approvals. Host builds (cargo test) need no feature.
+#[cfg(all(target_os = "solana", not(any(feature = "mainnet", feature = "devnet", feature = "localtest"))))]
+compile_error!("an on-chain build needs --features mainnet, devnet or localtest (the local test build)");

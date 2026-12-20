@@ -1,0 +1,26 @@
+[package]
+name = "trade-pocket"
+description = "Localnet prototype: a trading pocket. The trading key trades through owner-listed venues; only the owner moves money in or out."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+members = [".", "mock-venue"]
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+pinocchio = { version = "=0.10.2", features = ["cpi", "copy"] }
+pinocchio-system = "=0.5.0"
+
+[dev-dependencies]
+# Same test runtime as V6 (Agave 4.4.1 via mollusk-svm 0.17.1, rustc 1.98.1 from rust-toolchain.toml).
+mollusk-svm = "=0.17.1"
+agave-feature-set = { version = "=4.4.1", features = ["agave-unstable-api"] }
+solana-account = "5"
+solana-instruction = "3"
+solana-instruction-error = "3"
+solana-pubkey = "4"

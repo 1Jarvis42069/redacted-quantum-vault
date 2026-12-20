@@ -1,0 +1,39 @@
+{
+  "poolCommit": "66e718807fcf5faf86b6db083330f6ee04c98cb9",
+  "programElfSha256": "a6ffb7f42d3a6b6a9dc0b1f70e62a6d0b8966d015cdf043235935d67bb89ff3a",
+  "plonky3Commit": "a21e3ed42905040ad49c519e402f018381c12d0c",
+  "checkerSha256": "3114536f1fe8c39e1823bd0cdf17572c7d7a158261663a456b92e0c6444837f3",
+  "rustc": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "features": [
+    "t128",
+    "t128s10",
+    "cluster-localnet"
+  ],
+  "wasm": "No wasm artifact built or used by this relayer. Capped fixtures are checked by native pool-stmt; the SDK/browser prover needs a separate repin.",
+  "note": "V7 r5 (reviewer F4, 12-14): pool 66e7188 (op 67 destination must pass the vault's reserved-zero rule, lifecycle.rs is_vault_config): pool/program tree b930ec79, pool/stmt unchanged and the six functions build.rs copies untouched; prod localnet ELF a6ffb7f4 (was 01bdf3e8), built twice with the same bytes. V7 r4 simple handover (DESIGN-HANDOVER-SIMPLE.md, 12-13): pool d860c6a (op 67 takes the new vault's config; no pointer or ProgramData): pool/program tree db7a4c62, pool/stmt unchanged and the six functions build.rs copies untouched (checker shas unchanged); prod localnet ELF 01bdf3e8 (was 4f7c9e1d) by build-prod.sh localnet. V7 r4 handover (DESIGN-HANDOVER.md, 12-13): pool b5acf5d (98d5593 + 041246a op 67 one-step handover + b5acf5d f2 row re-anchor): pool/program tree f7669fd6, pool/stmt unchanged (checker shas unchanged); prod localnet ELF 4f7c9e1d (was 1298a086) by build-prod.sh localnet. V7 12-12 r3 freeze: pool 73516d2 (v7r2-fix b8fd79e + v7-govptr 3e43015: pool/program adds op 67 governance handover, pool/stmt unchanged since aee96cc); prod localnet ELF 1298a086 (was a913db19). V7 12-12 r33: pool aee96cc (SIMD-0433 report F-1: seal_cap sorts its cap positions without core sort_unstable, so no llvm.trap `call -1` that the agave 4.4 CLI refuses; prod localnet ELF a913db19, was 25389637; checker rebuilt, pool-stmt changed). V7 12-11 r29: pool 0c16319 (600b2df r29 reviewer fixes: fee wallet falls back to the Float, seal-row CU gate; then the new devnet id 9wbM1GeY). Prod localnet ELF 25389637 (was 356eab69), built by the pool's build-prod.sh localnet at 0c16319 in a separate worktree, equal to the shared checkout's out/prod. Checker sha unchanged (6e405b9d): scripts/build-checker.sh localnet with POOL_CHECKOUT at 0c16319 gave the same bytes, so pool-stmt and the money functions build.rs copies are byte-identical. V7 12-11 r4: pool cde019a (= 41173fc + guard_mutation.py EQUIVALENT keyed by the whole mutant, difftest tooling only; ELF and checker shas unchanged). V7 12-11: pool 41173fc (v7-guard-equiv = 40d9adc + guard_mutation.py EQUIVALENT list, difftest tooling only; ELF and checker shas unchanged). V7: pool 26b5e96 (v7-pool-pause = 1a6b3a6 entry pause ops 57/58 + a scripts-only commit; prod localnet ELF 356eab69, was 096c006d). Checker sha unchanged: pool-stmt and the six money functions build.rs copies from lifecycle.rs are byte-identical to 78de2c5; rebuilt by scripts/build-checker.sh localnet at two checkout paths, same sha (audit-loop/v7/pin-v7.md). Only poolCommit, check-pin.sh and service.ts info().poolCommit name the commit hash; a scripts-only pool commit changes those, not the ELF or checker shas. freeze-r4: pool 78de2c5 (r3-fix-stake 990df24 merged; prod ELF 096c006d, was ad3977b4). Checker rebuilt (was 86e3ec7c): its differential table copies the new birth_ok (rent0 argument, guard 95 G_EXIT_RENT) with the real empty-account rent 890,880; two checkouts at different paths gave the same sha. freeze-r3: built by scripts/build-checker.sh localnet (fixed build path /tmp/pool-relay-verify-build, cargo home remapped), so the sha no longer depends on where the trees are checked out; two checkouts at different paths gave the same sha.",
+  "clusters": {
+    "devnet": {
+      "checkerSha256": "ba664d2ea03324c5da7ce582a34227030bb86094c36f25577f78c43daef11609",
+      "features": [
+        "t128",
+        "t128s10",
+        "cluster-devnet"
+      ],
+      "programId": "9wbM1GeY7ZB1ixBPLKJ2EjBRgBcX2NHQxxQkY4Eh2Xy6",
+      "programElfSha256": "8512c286d092bb1a8060f0bd8523a4a3f3b7fa67446fc33dfdb89417157c684e",
+      "note": "V7 r5: pool 66e7188 (reviewer F4), programElfSha256 8512c286 (was 2c5bccc1). V7 r4 simple handover: pool d860c6a (op 67 takes the new vault's config), programElfSha256 2c5bccc1 (was 5ce11baf) by build-prod.sh devnet. V7 r4 handover: pool b5acf5d (op 67 one step), programElfSha256 5ce11baf (was bd564070) by build-prod.sh devnet. V7 r3 freeze: pool 73516d2 (op 67), programElfSha256 bd564070 (was 8cfc2d85) by build-prod.sh devnet. V7 r33: pool aee96cc (F-1), checkerSha256 and programElfSha256 (8cfc2d85, was 0598aab3) rebuilt by build-checker.sh / build-prod.sh devnet at aee96cc. V7 r29: pool 0c16319, new devnet program 9wbM1GeY (6qWSt retired). checkerSha256: build-checker.sh devnet at 0c16319. programElfSha256: build-prod.sh devnet at 0c16319. V7 r3 (reviewer A-5): the SDK devnet prover pin and POOL_PROGRAM_ID devnet name 9wbM (prover.ts devnet id hex 84d9b169); the earlier 'still 6qWSt, owed' note was stale."
+    },
+    "mainnet-beta": {
+      "checkerSha256": "8cbb5052b617225fa1b5b02978d7a30c45ae11043622ff38ac57a1a4f518f104",
+      "features": [
+        "t128",
+        "t128s10",
+        "cluster-mainnet-beta"
+      ],
+      "programId": "2v5Bpm3wuVuFfUSvxPykxEY2mWLbVmMwryaVy6JkRLYg",
+      "programElfSha256": "63ac3ed84e38e967895b5066de66f5dc3536159af2ba3762ed22b0a18af90328",
+      "proverWasmSha256": "62d724ac605a78121a7c4f55c21ae2cc9a3118d4d7e0c9b6d3f52e7a5a4df0ce",
+      "note": "V7 r5: pool 66e7188 (reviewer F4), programElfSha256 63ac3ed8 (was a178f5c2); this ELF ran in site localnet/v7-handover; proverWasmSha256 unchanged (pool/stmt unchanged). V7 r4 simple handover: pool d860c6a (op 67 takes the new vault's config), programElfSha256 a178f5c2 (was c85accbf) by build-prod.sh mainnet-beta; this ELF ran in site localnet/v7-handover (both programs, the whole handover); proverWasmSha256 unchanged (pool/stmt unchanged). V7 r4 handover: pool b5acf5d (op 67 one step), programElfSha256 c85accbf (was 9cbe4b19) by build-prod.sh mainnet-beta; proverWasmSha256 unchanged (pool/stmt unchanged). V7 r3 freeze: pool 73516d2 (op 67), programElfSha256 9cbe4b19 (was 677d1c20) by build-prod.sh mainnet-beta; proverWasmSha256 unchanged (pool/stmt unchanged). V7 r33: pool aee96cc (F-1), checkerSha256 and programElfSha256 (677d1c20, was fbb36b39) rebuilt at aee96cc; proverWasmSha256 62d724ac (was b22f5120), build-wasm-pinned.sh mainnet-beta, prover f36e7f0. V7 r29: pool 0c16319. checkerSha256 unchanged (build-checker.sh mainnet-beta at 0c16319 gave 714a512c again). programElfSha256: build-prod.sh mainnet-beta at 0c16319 (was 80dc2b26 at 1a6b3a6; a V7 build, not deployed). proverWasmSha256 is still the r20 build pinned on pool 1a6b3a6 and is NOT rebuilt here: a prover repin is owed before any mainnet use. V7: pool 26b5e96 (1a6b3a6 + scripts/program-mutations-r4.py only). checkerSha256 unchanged (build-checker.sh mainnet-beta, two checkout paths, same sha). programElfSha256: build-prod.sh mainnet-beta at 1a6b3a6, built twice at two paths, same sha (was 34bd4cd0, the r16 mainnet build of 78de2c5; 80dc2b26 is a V7 build, not deployed). proverWasmSha256 unchanged: the r20 gate rebuilt it pinned on pool 1a6b3a6 and got b22f5120. r18: scripts/build-checker.sh mainnet-beta (same pool 78de2c5, Plonky3, rustc and fixed build path as the localnet entry above, which stays the top-level fields). Two checkouts at different paths gave the same sha. The program id is a runtime input (stdin), not built in; the checker binds the mainnet genesis. src/verify.ts MAINNET_CHECKER_SHA256 must equal checkerSha256 here (test r18-mainnet-checker). programElfSha256/proverWasmSha256: the r16 mainnet builds (audit-loop/r16/pool-mainnet-build.md); check-pin.sh still checks the localnet ELF, which the checker build does not use."
+    }
+  }
+}

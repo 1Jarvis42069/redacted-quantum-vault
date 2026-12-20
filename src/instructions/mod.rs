@@ -1,7 +1,15 @@
 pub mod approve;
 pub mod cancel;
-pub mod create_multisig;
+pub mod cancel5;
+pub mod create5;
+pub mod propose5;
+pub mod approve5;
+pub mod execute5;
 pub mod execute;
+pub mod gov;
+pub mod lane5;
+pub mod retire5;
+pub mod veto5;
 pub mod propose;
 pub mod retire;
 pub mod swap;

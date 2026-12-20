@@ -1,0 +1,9 @@
+{
+ "source": "reviewer-poolfix out/t192-exit/cached/setup-input.bin (a real T192 public-exit proof input), fields as harness parse_bundle derives them",
+ "inputDigest": "e3062a201ba9ec2981f097e192e18a2688bf1153145130c6c1dd300766496264",
+ "nullifierHash": "f437ffbb4ed156c472ef5d5879a2a74f8e4be3e7f76eb55ecae5e347bae63adb",
+ "root": "73fd335c8356a91eddebe259b3c0d96565111e7e07f4e234272155440c649c66f2a57662",
+ "recipient": "kgERWXbLfq6MHcWLd86a5dpmSvM86QhQrQjL2gGPbnD",
+ "amountLamports": "500000000",
+ "sign": 0
+}

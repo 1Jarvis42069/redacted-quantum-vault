@@ -7,46 +7,31 @@
 //!   0 version=1 · 1 in_mint · 33 out_mint · 65 in_token_program · 97 out_token_program · 129 amount_in u64 · 137 min_out u64
 //!   · 145 n_routers (1..=4) · 146 routers[n]
 //!
-//! Version 2 (launch-plan/SWAP-V2.md, decided 2026-11-12: one proposal = one swap, native SOL and private
-//! balances on either side):
-//!   0 version=2 · 1 flags (IN_NATIVE 1 · OUT_NATIVE 2 · IN_PRIVATE 4 · OUT_PRIVATE 8) · 2 in_mint · 34 out_mint
-//!   · 66 in_token_program · 98 out_token_program · 130 amount_in u64 · 138 min_out u64 · 146 n_routers · 147 routers[n]
-//!   · iff IN_PRIVATE: pre_len u16 · pre (an exec payload version 2, run as the vault before the swap)
-//!   · iff OUT_PRIVATE: dep_len u16 · dep (the Rings deposit template: n_acc u8 · n_acc × (key 32, flags u8) · data_len u16 · data)
-//!   and nothing after.
+//! Version 2 (launch-plan/SWAP-V2.md, decided 2026-11-12: one proposal = one swap, native SOL on either side).
+//! Flag bits 4 and 8 were the Helius Rings sides; they are retired and rejected.
+//!   0 version=2 · 1 flags (IN_NATIVE 1 · OUT_NATIVE 2; bit 4 IN_PRIVATE and bit 8 OUT_PRIVATE retired) · 2 in_mint
+//!   · 34 out_mint · 66 in_token_program · 98 out_token_program · 130 amount_in u64 · 138 min_out u64
+//!   · 146 n_routers · 147 routers[n] and nothing after.
 //!   A side's token program may be Token-2022 (2026-11-12), never
 //!   on a native side; ExecuteIntent then refuses the mint unless its extensions pass check_mint_2022.
-use pinocchio::{program_error::ProgramError, pubkey::Pubkey};
+use crate::compat::Pubkey;
+use pinocchio::error::ProgramError;
 
 use crate::error::VaultError;
-use crate::payload::ExecView;
 use crate::state::*;
 
 pub const MAX_ROUTERS: usize = 4;
 
 pub const IN_NATIVE: u8 = 1;
 pub const OUT_NATIVE: u8 = 2;
+/// Retired Rings unshield side. `Intent::parse` returns `PrivateInRetired` when this bit is set.
 pub const IN_PRIVATE: u8 = 4;
+/// Retired Rings deposit side. `Intent::parse` returns `PrivateOutRetired` when this bit is set and bit 4 is not.
 pub const OUT_PRIVATE: u8 = 8;
-const ALL_FLAGS: u8 = IN_NATIVE | OUT_NATIVE | IN_PRIVATE | OUT_PRIVATE;
+const ALL_FLAGS: u8 = IN_NATIVE | OUT_NATIVE;
 
 /// The fixed accounts of ExecuteIntent.
 pub const FIXED_ACCOUNTS: usize = 14;
-/// Fixed accounts + pre keys + template keys may not exceed one transaction's account-lock limit; the route needs
-/// room on top of that, which the client measures (SWAP-V2.md "Limits").
-pub const MAX_INTENT_ACCOUNTS: usize = 64;
-pub const MAX_TEMPLATE_KEYS: usize = 16;
-
-/// Template flags.
-pub const T_SIGNER: u8 = 1;
-pub const T_WRITABLE: u8 = 2;
-
-/// Rings deposit (pool instruction 15) with one asset, one deposit and no memo, as the Rings SDK encodes it
-/// (`@heliuslabs/spr` interface/codecs writeDepositData): tag · assetsLen · asset (kind, + splInterfaceBump for SPL)
-/// · depositsLen · assetIndex · viewTag 32 · recipientOwnerHash 32 · amount u64 · memo option.
-pub const DEPOSIT_TAG: u8 = 0x0f;
-pub const DEP_SOL_LEN: usize = 78;
-pub const DEP_SPL_LEN: usize = 79;
 
 pub struct Intent<'a> {
     p: &'a [u8],
@@ -55,26 +40,10 @@ pub struct Intent<'a> {
     pub flags: u8,
     /// Offset of in_mint: 1 for version 1, 2 for version 2.
     b: usize,
-    /// (offset, len) of the pre block / deposit template inside the payload; len 0 when absent.
-    pub pre: (usize, usize),
-    pub dep: (usize, usize),
 }
 
 fn bad() -> ProgramError {
     VaultError::BadIntent.into()
-}
-
-/// One length-prefixed section at `cur`: (offset, len, end). Present means non-empty.
-fn section(p: &[u8], cur: usize) -> Result<(usize, usize, usize), ProgramError> {
-    if cur + 2 > p.len() {
-        return Err(bad());
-    }
-    let len = rd_u16(p, cur) as usize;
-    let off = cur + 2;
-    if len == 0 || len > p.len() - off {
-        return Err(bad());
-    }
-    Ok((off, len, off + len))
 }
 
 impl<'a> Intent<'a> {
@@ -90,35 +59,28 @@ impl<'a> Intent<'a> {
             if n == 0 || n > MAX_ROUTERS || p.len() != 146 + 32 * n {
                 return Err(bad());
             }
-            return Ok(Intent { p, n_routers: n, version: 1, flags: 0, b: 1, pre: (0, 0), dep: (0, 0) });
+            return Ok(Intent { p, n_routers: n, version: 1, flags: 0, b: 1 });
         }
         if p[0] != 2 || p.len() < 147 {
             return Err(bad());
         }
         let flags = p[1];
+        // Retired Rings bits, before the unknown-bit check, so they are not BadIntent.
+        // Bit 4 wins when both are set.
+        if flags & IN_PRIVATE != 0 {
+            return Err(VaultError::PrivateInRetired.into());
+        }
+        if flags & OUT_PRIVATE != 0 {
+            return Err(VaultError::PrivateOutRetired.into());
+        }
         if flags & !ALL_FLAGS != 0 {
             return Err(bad());
         }
         let n = p[146] as usize;
-        if n == 0 || n > MAX_ROUTERS || p.len() < 147 + 32 * n {
-            return Err(bad());
+        if n == 0 || n > MAX_ROUTERS || p.len() != 147 + 32 * n {
+            return Err(if p.len() < 147 + 32 * n { bad() } else { VaultError::TrailingBytes.into() });
         }
-        let mut cur = 147 + 32 * n;
-        let mut it = Intent { p, n_routers: n, version: 2, flags, b: 2, pre: (0, 0), dep: (0, 0) };
-        if flags & IN_PRIVATE != 0 {
-            let (o, l, e) = section(p, cur)?;
-            it.pre = (o, l);
-            cur = e;
-        }
-        if flags & OUT_PRIVATE != 0 {
-            let (o, l, e) = section(p, cur)?;
-            it.dep = (o, l);
-            cur = e;
-        }
-        if cur != p.len() {
-            return Err(VaultError::TrailingBytes.into());
-        }
-        Ok(it)
+        Ok(Intent { p, n_routers: n, version: 2, flags, b: 2 })
     }
     pub fn in_mint(&self) -> &'a [u8; 32] { key_at(self.p, self.b) }
     pub fn out_mint(&self) -> &'a [u8; 32] { key_at(self.p, self.b + 32) }
@@ -129,29 +91,10 @@ impl<'a> Intent<'a> {
     pub fn router(&self, i: usize) -> &'a [u8; 32] { key_at(self.p, self.b + 145 + 32 * i) }
     pub fn is_router(&self, k: &[u8; 32]) -> bool { (0..self.n_routers).any(|i| self.router(i) == k) }
     pub fn has(&self, f: u8) -> bool { self.flags & f != 0 }
-    /// The pre block (exec payload) and the deposit template; empty slices when absent.
-    pub fn pre_bytes(&self) -> &'a [u8] { &self.p[self.pre.0..self.pre.0 + self.pre.1] }
-    pub fn dep_bytes(&self) -> &'a [u8] { &self.p[self.dep.0..self.dep.0 + self.dep.1] }
-    pub fn pre_view(&self) -> Result<Option<ExecView<'a>>, ProgramError> {
-        if !self.has(IN_PRIVATE) {
-            return Ok(None);
-        }
-        let pre = self.pre_bytes();
-        if pre[0] != 2 {
-            return Err(bad()); // the pre block is an exec payload version 2 (SWAP-V2.md)
-        }
-        Ok(Some(ExecView::parse(pre)?))
-    }
-    pub fn template(&self) -> Result<Option<Template<'a>>, ProgramError> {
-        if !self.has(OUT_PRIVATE) {
-            return Ok(None);
-        }
-        Ok(Some(Template::parse(self.dep_bytes())?))
-    }
 
     /// Finalize rules: sane terms, real token programs, routers distinct, never denied, allowlisted unless open mode;
-    /// for version 2 also the native sides, the pre block (the same rules as any exec payload) and the deposit template.
-    pub fn validate(&self, config_key: &Pubkey, cfg: &[u8], proposal_key: &Pubkey, buffer_key: &Pubkey) -> Result<(), ProgramError> {
+    /// for version 2 also the native sides. Flag bits 4 and 8 never reach here: parse rejects them.
+    pub fn validate(&self, _config_key: &Pubkey, cfg: &[u8], _proposal_key: &Pubkey, _buffer_key: &Pubkey) -> Result<(), ProgramError> {
         // Version 1: classic Token program only. ExecuteIntent checks the minimum on the escrow and then forwards it to
         // the vault, so a Token-2022 mint with a transfer fee would deliver less than the members' minimum.
         // Version 2 may name Token-2022 for a side: Finalize cannot read the mint, so ExecuteIntent refuses any
@@ -183,91 +126,6 @@ impl<'a> Intent<'a> {
         let native_ok = |m: &[u8; 32], p: &[u8; 32]| m == &NATIVE_MINT && p == &TOKEN_PROGRAM;
         if (self.has(IN_NATIVE) && !native_ok(self.in_mint(), self.in_token_program()))
             || (self.has(OUT_NATIVE) && !native_ok(self.out_mint(), self.out_token_program())) {
-            return Err(bad());
-        }
-        let mut keys = FIXED_ACCOUNTS;
-        if let Some(view) = self.pre_view()? {
-            // Exactly the checks an exec payload gets at Finalize (P3–P12, P15, P16).
-            view.validate(config_key, cfg, proposal_key, buffer_key)?;
-            keys += view.n_keys;
-        }
-        if let Some(t) = self.template()? {
-            t.validate(config_key, cfg, proposal_key, buffer_key, self.has(OUT_NATIVE))?;
-            if !allowed(&RINGS_POOL) {
-                return Err(VaultError::NotAllowlisted.into());
-            }
-            keys += t.n_acc;
-        }
-        if keys > MAX_INTENT_ACCOUNTS {
-            return Err(VaultError::KeyCountExceeded.into());
-        }
-        Ok(())
-    }
-}
-
-/// The Rings deposit an OUT_PRIVATE intent makes with its whole output. Program id: always RINGS_POOL.
-pub struct Template<'a> {
-    p: &'a [u8],
-    pub n_acc: usize,
-    data_off: usize,
-}
-
-impl<'a> Template<'a> {
-    pub fn parse(p: &'a [u8]) -> Result<Self, ProgramError> {
-        if p.is_empty() {
-            return Err(bad());
-        }
-        let n = p[0] as usize;
-        if n == 0 || n > MAX_TEMPLATE_KEYS {
-            return Err(bad());
-        }
-        let len_off = 1 + 33 * n;
-        if len_off + 2 > p.len() {
-            return Err(bad());
-        }
-        let data_off = len_off + 2;
-        if data_off + rd_u16(p, len_off) as usize != p.len() {
-            return Err(bad());
-        }
-        Ok(Template { p, n_acc: n, data_off })
-    }
-    pub fn key(&self, i: usize) -> &'a [u8; 32] { key_at(self.p, 1 + 33 * i) }
-    pub fn flags(&self, i: usize) -> u8 { self.p[1 + 33 * i + 32] }
-    pub fn data(&self) -> &'a [u8] { &self.p[self.data_off..] }
-
-    /// Where the amount sits: SOL deposits have no interface bump byte, SPL deposits do.
-    pub fn amount_off(native: bool) -> usize {
-        if native { 69 } else { 70 }
-    }
-
-    fn validate(&self, config_key: &Pubkey, cfg: &[u8], proposal_key: &Pubkey, buffer_key: &Pubkey, native: bool) -> Result<(), ProgramError> {
-        let vault = key_at(cfg, C_VAULT);
-        for i in 0..self.n_acc {
-            let (k, f) = (self.key(i), self.flags(i));
-            if f & !(T_SIGNER | T_WRITABLE) != 0 {
-                return Err(bad());
-            }
-            if f & T_SIGNER != 0 && k != vault {
-                return Err(VaultError::ForbiddenSigner.into());
-            }
-            if k == config_key || k == proposal_key || k == buffer_key || k == &crate::ID {
-                return Err(VaultError::ForbiddenKey.into()); // I5: config, proposal and buffer never reach a CPI
-            }
-        }
-        let d = self.data();
-        // tag · assetsLen=1 · kind (0 SOL / 1 SPL + bump) · depositsLen=1 · assetIndex=0 · viewTag · ownerHash · amount · memo=None
-        let (len, kind, at) = if native { (DEP_SOL_LEN, 0u8, 3) } else { (DEP_SPL_LEN, 1u8, 4) };
-        if d.len() != len || d[0] != DEPOSIT_TAG || d[1] != 1 || d[2] != kind || d[at] != 1 || d[at + 1] != 0 || d[len - 1] != 0 {
-            return Err(bad());
-        }
-        // The view tag is the recipient's Solana address: the vault's own. (The owner hash after it cannot be checked
-        // here: it binds the vault's nullifier key, which the program never sees. The approver's screen checks it.)
-        if key_at(d, at + 2) != vault {
-            return Err(bad());
-        }
-        // The amount is written at execute (the whole output); what the members approve has zeros there.
-        let a = Self::amount_off(native);
-        if d[a..a + 8].iter().any(|b| *b != 0) {
             return Err(bad());
         }
         Ok(())

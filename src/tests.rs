@@ -1,16 +1,28 @@
 //! v4 program tests (mollusk, running the built SBF program: `cargo build-sbf --offline && cargo test --offline`).
 //! The fresh-proof tests also need the stand-in pool: `(cd test-pool && cargo build-sbf --offline)`.
-#[cfg(test)]
-mod tests {
+// Compile every Mollusk property twice; a normal cargo test exercises both rent schedules.
+macro_rules! rent_suite {
+    ($suite:ident, $rate:expr, $threshold:expr) => {
+mod $suite {
+    const RENT_RATE: u64 = $rate;
+    const RENT_THRESHOLD: f64 = $threshold;
+    const fn rent_floor(len: usize) -> u64 {
+        (128 + len as u64) * RENT_RATE * RENT_THRESHOLD as u64
+    }
+    fn trace_cu(ix: &solana_instruction::Instruction, r: &mollusk_svm::result::InstructionResult) {
+        if ix.program_id == pid() && std::env::var_os("V6_CU_TRACE").is_some() {
+            println!("RENT_CU {} {} {} {} {:?}", RENT_RATE, RENT_THRESHOLD,
+                ix.data.first().copied().unwrap_or(255), r.compute_units_consumed, r.program_result);
+        }
+    }
     use std::collections::HashMap;
 
     use mollusk_svm::{program::keyed_account_for_system_program, Mollusk};
-    use solana_sdk::{
-        account::{AccountSharedData, ReadableAccount, WritableAccount},
-        instruction::{AccountMeta, Instruction, InstructionError},
-        pubkey::Pubkey,
-        system_program,
-    };
+    use solana_account::{AccountSharedData, ReadableAccount, WritableAccount};
+    use solana_instruction::{AccountMeta, Instruction};
+    use solana_instruction_error::InstructionError;
+    use solana_pubkey::Pubkey;
+    use solana_sdk_ids::system_program;
 
     use crate::{
         error::VaultError,
@@ -21,6 +33,11 @@ mod tests {
 
     const T0: i64 = 1_000_000;
     const SOL: u64 = 1_000_000_000;
+    /// The old Helius Rings pool address. The program no longer names it. Tests still load the stand-in ELF here
+    /// for roles that are not a Rings deposit (dishonest token, transfer hook, loader intermediary).
+    const RINGS_POOL: [u8; 32] = [
+        12, 188, 181, 120, 174, 97, 37, 129, 50, 238, 175, 106, 193, 33, 192, 164, 43, 136, 162, 232, 79, 177, 30, 126, 45, 91, 160, 175, 209, 39, 49, 99,
+    ];
 
     fn pid() -> Pubkey {
         Pubkey::new_from_array(crate::ID)
@@ -60,35 +77,91 @@ mod tests {
         n: usize,
         /// Compute units of the last instruction `run` processed.
         cu: u64,
+        salt: [u8; 32],
     }
 
+    /// The feature set mainnet runs (test-fixtures/mainnet-features/active.txt), in place of mollusk's
+    /// all_enabled(). The program cache is rebuilt from it, since ELF loading depends on the feature set.
+    fn mainnet_features() -> agave_feature_set::FeatureSet {
+        let mut fs = agave_feature_set::FeatureSet::default();
+        let text = std::fs::read_to_string("test-fixtures/mainnet-features/active.txt").expect("mainnet feature fixture");
+        for line in text.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+            let mut w = line.split_whitespace();
+            let id: Pubkey = w.next().unwrap().parse().unwrap();
+            let slot: u64 = w.next().unwrap().parse().unwrap();
+            fs.activate(&id, slot);
+        }
+        fs
+    }
+    fn mainnet_mollusk() -> Mollusk {
+        let mut m = Mollusk::default();
+        m.sysvars.rent.lamports_per_byte = RENT_RATE;
+        m.sysvars.rent.exemption_threshold = RENT_THRESHOLD.to_le_bytes();
+        m.sysvars.rent.burn_percent = 50;
+        m.feature_set = mainnet_features().runtime_features();
+        m.program_cache = mollusk_svm::program::ProgramCache::new(&m.feature_set, &m.compute_budget, false);
+        m
+    }
+    /// mollusk takes and returns `Account`; the tests keep `AccountSharedData`.
+    fn to_accounts(v: &[(Pubkey, AccountSharedData)]) -> Vec<(Pubkey, solana_account::Account)> {
+        v.iter().map(|(k, a)| (*k, solana_account::Account::from(a.clone()))).collect()
+    }
     fn err(e: VaultError) -> InstructionError {
         InstructionError::Custom(e as u32)
     }
     const SALT: [u8; 32] = [7u8; 32];
-    /// The id of the vault that device `creator` may create with `salt` (create_multisig.rs).
+    /// Salt of the governance vault the test build compiles in (GOVERNANCE_CONFIG, state.rs).
+    const GOV_SALT: [u8; 32] = [0x60u8; 32];
+    /// The id of the vault that device `creator` may create with `salt` (state.rs ID_TAG).
     fn vault_id(creator: &Pubkey, salt: &[u8; 32]) -> [u8; 32] {
         solana_nostd_sha256::hash(&[&ID_TAG[..], creator.as_ref(), salt].concat())
     }
 
     impl Env {
         fn new() -> Self {
-            let mut m = Mollusk::new(&pid(), "target/deploy/redacted_pq_vault");
+            Self::new_with_salt(SALT)
+        }
+        /// The vault the creator makes with GOV_SALT is the governance vault of the test build (state.rs).
+        fn governance() -> Self {
+            Self::new_with_salt(GOV_SALT)
+        }
+        fn new_with_salt(salt: [u8; 32]) -> Self {
+            let mut m = mainnet_mollusk();
+            m.add_program(&pid(), "target/deploy/redacted_pq_vault");
             m.sysvars.clock.unix_timestamp = T0;
             let proposer = Pubkey::new_from_array([0xA1; 32]); // the same in every Env, so every Env has the same vault
-            let id = vault_id(&proposer, &SALT); // the listed device also creates the vault
+            let id = vault_id(&proposer, &salt); // the listed device also creates the vault
             let (config, _) = Pubkey::find_program_address(&[&id], &pid());
             let (vault, _) = Pubkey::find_program_address(&[config.as_ref(), b"vault"], &pid());
             let mut acc = HashMap::new();
             let (sp, spd) = keyed_account_for_system_program();
-            acc.insert(sp, spd);
+            acc.insert(sp, AccountSharedData::from(spd));
+            // The program's own account as the chain has it, for payloads that name it (the 4.x runtime refuses an
+            // instruction whose program id is passed as a plain system account).
+            acc.insert(pid(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&pid())));
             acc.insert(proposer, AccountSharedData::new(100 * SOL, 0, &system_program::id()));
-            Env { m, acc, id, config, vault, proposer, n: 0, cu: 0 }
+            if salt == GOV_SALT {
+                acc.insert(Pubkey::new_from_array(GOV_POINTER), pointer_account(&config));
+            }
+            Env { m, acc, id, config, vault, proposer, n: 0, cu: 0, salt }
         }
         fn get(&self, k: &Pubkey) -> AccountSharedData {
             self.acc.get(k).cloned().unwrap_or_else(|| AccountSharedData::new(0, 0, &system_program::id()))
         }
         fn run(&mut self, ix: &Instruction) -> Result<(), InstructionError> {
+            // GOV-POINTER.md: an instruction that may finalize a proposal takes the pointer as its last account; the
+            // tests pass it wherever the Env has one (the governance Envs).
+            let ptr = Pubkey::new_from_array(GOV_POINTER);
+            let finalizing = [ix::PROPOSE_EXEC, ix::PROPOSE_INTENT, ix::APPEND_CHUNK, ix::FINALIZE, ix::PROPOSE5, ix::APPEND5, ix::FINALIZE5];
+            let mut owned;
+            let ix = if ix.program_id == pid() && ix.data.first().is_some_and(|t| finalizing.contains(t)) && self.acc.contains_key(&ptr)
+                && !ix.accounts.iter().any(|a| a.pubkey == ptr) {
+                owned = ix.clone();
+                owned.accounts.push(AccountMeta::new_readonly(ptr, false));
+                &owned
+            } else {
+                ix
+            };
             let mut seen = Vec::new();
             let mut accounts = Vec::new();
             for meta in &ix.accounts {
@@ -97,12 +170,13 @@ mod tests {
                     accounts.push((meta.pubkey, self.get(&meta.pubkey)));
                 }
             }
-            let r = self.m.process_instruction(ix, &accounts);
+            let r = self.m.process_instruction(ix, &to_accounts(&accounts));
+            trace_cu(ix, &r);
             self.cu = r.compute_units_consumed;
             match r.program_result {
                 mollusk_svm::result::ProgramResult::Success => {
                     for (k, a) in r.resulting_accounts {
-                        self.acc.insert(k, a);
+                        self.acc.insert(k, AccountSharedData::from(a));
                     }
                     Ok(())
                 }
@@ -137,7 +211,7 @@ mod tests {
             for a in allow {
                 d.extend_from_slice(a.as_ref());
             }
-            d.extend_from_slice(&SALT);
+            d.extend_from_slice(&self.salt);
             d
         }
         fn create_ix(&self, data: Vec<u8>) -> Instruction {
@@ -147,9 +221,83 @@ mod tests {
                 AccountMeta::new_readonly(system_program::id(), false),
             ])
         }
+        /// Write the v4 config account that CreateMultisig (3) made from `data` (its instruction data, tag included)
+        /// with `self.proposer` paying and signing. Tag 3 is retired (lib.rs), but v4 vaults made with it live on
+        /// and every v4 path still runs against the real binary; this is tag 3's logic (the removed
+        /// create_multisig.rs) moved here. v4_config_writer_matches_what_tag_3_made checks it against accounts the
+        /// last binary with tag 3 produced (test-fixtures/tag3-golden/).
+        fn write_v4(&mut self, data: &[u8]) -> Result<(), InstructionError> {
+            let data = &data[1..];
+            let bad = |e: VaultError| Err(err(e));
+            if data.len() < 465 {
+                return bad(VaultError::MalformedData);
+            }
+            let allowlist_count = data[464] as usize;
+            if allowlist_count > MAX_ALLOWLIST || data.len() != 465 + 32 * allowlist_count + 32 {
+                return bad(VaultError::MalformedData);
+            }
+            let multisig_id: [u8; 32] = data[0..32].try_into().unwrap();
+            if vault_id(&self.proposer, &data[data.len() - 32..].try_into().unwrap()) != multisig_id {
+                return bad(VaultError::NotCreator);
+            }
+            let (threshold, member_count, flags, proposer_count) = (data[32], data[33], data[34], data[35]);
+            if !is_zero32(&data[40..72]) {
+                return bad(VaultError::HybridRemoved);
+            }
+            if member_count as usize > MAX_MEMBERS {
+                return bad(VaultError::InvalidThreshold);
+            }
+            let mut s = crate::payload::Settings {
+                threshold,
+                mask: ((1u16 << member_count) - 1) as u8,
+                flags,
+                time_lock: rd_u32(data, 36),
+                schemes: data[72..80].try_into().unwrap(),
+                leaves: [[0u8; 32]; MAX_MEMBERS],
+                proposer_count,
+                proposers: [[0u8; 32]; MAX_PROPOSERS],
+                allowlist_count: allowlist_count as u8,
+                allowlist: [[0u8; 32]; MAX_ALLOWLIST],
+            };
+            for i in 0..MAX_MEMBERS {
+                s.leaves[i].copy_from_slice(&data[80 + 32 * i..112 + 32 * i]);
+            }
+            for i in 0..MAX_PROPOSERS {
+                s.proposers[i].copy_from_slice(&data[336 + 32 * i..368 + 32 * i]);
+            }
+            for i in 0..allowlist_count {
+                s.allowlist[i].copy_from_slice(&data[465 + 32 * i..497 + 32 * i]);
+            }
+            s.validate(&self.config.to_bytes()).map_err(|e| InstructionError::from(u64::from(e)))?;
+            let (pda, bump) = Pubkey::find_program_address(&[&multisig_id], &pid());
+            if pda != self.config {
+                return bad(VaultError::InvalidPda);
+            }
+            let c = self.get(&self.config);
+            if c.owner() != &system_program::id() || !c.data().is_empty() || c.lamports() != 0 {
+                return bad(VaultError::AlreadyInitialized); // (create_pda's prefunded path is not modelled)
+            }
+            let (vault, vault_bump) = Pubkey::find_program_address(&[self.config.as_ref(), VAULT_SEED], &pid());
+            let rent = self.m.sysvars.rent.minimum_balance(CONFIG_SPACE);
+            let mut d = vec![0u8; CONFIG_SPACE];
+            d[C_TYPE] = TYPE_CONFIG;
+            d[C_VERSION] = LAYOUT_VERSION;
+            d[C_BUMP] = bump;
+            d[C_VAULT_BUMP] = vault_bump;
+            d[C_MULTISIG_ID..C_MULTISIG_ID + 32].copy_from_slice(&multisig_id);
+            d[C_VAULT..C_VAULT + 32].copy_from_slice(vault.as_ref());
+            s.write(&mut d);
+            let mut payer = self.get(&self.proposer);
+            payer.checked_sub_lamports(rent).expect("payer funds the rent");
+            self.acc.insert(self.proposer, payer);
+            let mut a = AccountSharedData::new(rent, CONFIG_SPACE, &pid());
+            a.set_data_from_slice(&d);
+            self.acc.insert(self.config, a);
+            Ok(())
+        }
         fn create(&mut self, threshold: u8, n: usize, time_lock: u32, allow: &[Pubkey]) {
-            let ix = self.create_ix(self.create_data(threshold, n, time_lock, allow, [0u8; 32]));
-            self.run(&ix).expect("create");
+            let d = self.create_data(threshold, n, time_lock, allow, [0u8; 32]);
+            self.write_v4(&d).expect("create");
             self.n = n;
             // Fund the vault (it's system-owned and created simply by receiving lamports).
             self.acc.insert(self.vault, AccountSharedData::new(10 * SOL, 0, &system_program::id()));
@@ -253,29 +401,44 @@ mod tests {
             for (k, w) in keys {
                 metas.push(if *w { AccountMeta::new(*k, false) } else { AccountMeta::new_readonly(*k, false) });
             }
+            // V7 r4 (coordinator item 2): as the SDK's executeExec5Ix, the governance pointer read-only after the keys
+            // of a payload that calls the loader (a governance-only step is re-checked at execute against it).
+            let (lk, gp) = (Pubkey::new_from_array(BPF_LOADER_UPGRADEABLE), Pubkey::new_from_array(GOV_POINTER));
+            if keys.iter().any(|(k, _)| k == &lk) && !keys.iter().any(|(k, _)| k == &gp) && self.acc.contains_key(&gp) {
+                metas.push(AccountMeta::new_readonly(gp, false));
+            }
             Instruction::new_with_bytes(pid(), &[&[ix::EXECUTE_EXEC][..], &nonce.to_le_bytes(), fill].concat(), metas)
         }
-        /// Load the test-only stand-in (test-pool/) at the Helius Rings pool's address.
+        /// Load the test-only stand-in (test-pool/) at the old Rings pool address.
         fn add_pool(&mut self) -> Pubkey {
             let pool = Pubkey::new_from_array(RINGS_POOL);
             let elf = std::fs::read("test-pool/target/deploy/test_pool.so").expect("build the stand-in first: (cd test-pool && cargo build-sbf --offline)");
-            self.m.add_program_with_elf_and_loader(&pool, &elf, &mollusk_svm::program::loader_keys::LOADER_V3);
-            self.acc.insert(pool, mollusk_svm::program::create_program_account_loader_v3(&pool));
+            self.m.add_program_with_loader_and_elf(&pool, &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            self.acc.insert(pool, AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&pool)));
             pool
         }
         /// Load the real SPL Token program (the on-chain binary, test-fixtures/spl-token/README.md) at its own address.
         fn add_token(&mut self) {
             let elf = std::fs::read("test-fixtures/spl-token/spl_token.so").expect("the Token program binary: see test-fixtures/spl-token/README.md");
-            self.m.add_program_with_elf_and_loader(&token_program(), &elf, &mollusk_svm::program::loader_keys::LOADER_V3);
-            self.acc.insert(token_program(), mollusk_svm::program::create_program_account_loader_v3(&token_program()));
+            self.m.add_program_with_loader_and_elf(&token_program(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            self.acc.insert(token_program(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&token_program())));
+        }
+        /// Load the real Associated Token Account program (the mainnet binary, BPFLoader2,
+        /// test-fixtures/spl-associated-token-account/README.md) at its own address.
+        fn add_ata(&mut self) {
+            let at = Pubkey::new_from_array(ASSOCIATED_TOKEN_PROGRAM);
+            let elf = std::fs::read("test-fixtures/spl-associated-token-account/spl_associated_token_account.so")
+                .expect("the ATA program binary: see test-fixtures/spl-associated-token-account/README.md");
+            self.m.add_program_with_loader_and_elf(&at, &mollusk_svm::program::loader_keys::LOADER_V2, &elf);
+            self.acc.insert(at, AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v2(&elf)));
         }
         /// Load the stand-in (test-pool/) at another address than the pool's, for its other roles: at the Token
         /// program's address, in place of the real one, a token program that keeps something back (role 4); at any
         /// other address a Token-2022 transfer hook (role 5).
         fn add_stand_in(&mut self, at: &Pubkey) {
             let elf = std::fs::read("test-pool/target/deploy/test_pool.so").expect("build the stand-in first: (cd test-pool && cargo build-sbf --offline)");
-            self.m.add_program_with_elf_and_loader(at, &elf, &mollusk_svm::program::loader_keys::LOADER_V3);
-            self.acc.insert(*at, mollusk_svm::program::create_program_account_loader_v3(at));
+            self.m.add_program_with_loader_and_elf(at, &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            self.acc.insert(*at, AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(at)));
         }
         fn cancel_ix(&self, nonce: u64, signer: Option<Pubkey>) -> Instruction {
             let (p, b) = self.pdas(nonce);
@@ -285,6 +448,226 @@ mod tests {
             }
             Instruction::new_with_bytes(pid(), &[&[ix::CANCEL][..], &nonce.to_le_bytes()].concat(), metas)
         }
+    }
+
+    /// Increment 0 (M39): every test runs on the feature set mainnet runs, read from the feature accounts on
+    /// 2026-11-20 (test-fixtures/mainnet-features/), not on mollusk's all_enabled() set, which turns on CPI and
+    /// memory-mapping features mainnet has not activated.
+    #[test]
+    fn the_test_runtime_runs_the_mainnet_feature_set() {
+        let e = Env::new();
+        let f = &e.m.feature_set;
+        // Active on mainnet.
+        assert!(f.enable_bpf_loader_set_authority_checked_ix, "SetAuthorityChecked (tag 7) is allowed by CPI on mainnet");
+        assert!(f.loader_v3_minimum_extend_program_size);
+        // Not active on mainnet (all_enabled() would turn them on).
+        assert!(!f.account_data_direct_mapping, "direct mapping is not active on mainnet");
+        assert!(!f.virtual_address_space_adjustments);
+        assert!(!f.raise_cpi_nesting_limit_to_8, "CPI depth is still 4 on mainnet");
+        assert!(!f.direct_account_pointers_in_program_input);
+    }
+
+    // ---------------- increment 2: legacy-path lockdown (invariants 5 and 44 on the v4 path) ----------------
+
+    /// Invariant 5: a seat epoch changes only by +1, checked; the approval fails rather than wrap to 0.
+    #[test]
+    fn seat_epoch_refuses_to_wrap() {
+        let mut e = Env::new();
+        e.create(2, 3, 0, &[system_program::id()]);
+        e.propose(ix::PROPOSE_EXEC, 1, &transfer_payload(&e, Pubkey::new_unique(), SOL)).unwrap();
+        let mut c = e.get(&e.config);
+        wr_u32(c.data_as_mut_slice(), C_SLOT_EPOCH, u32::MAX);
+        e.acc.insert(e.config, c);
+        // Seat 0 still carries leaf(0, 0): its key and next link are valid, only the count is at its end.
+        let ix = e.approve_next_ix(1, 0, master(0, 0), &leaf(0, 1));
+        assert_eq!(e.run(&ix), Err(InstructionError::ArithmeticOverflow));
+        assert_eq!(rd_u32(&e.cfg(), C_SLOT_EPOCH), u32::MAX, "nothing moved");
+        // One below the end still counts and lands on the end.
+        let mut c = e.get(&e.config);
+        wr_u32(c.data_as_mut_slice(), C_SLOT_EPOCH, u32::MAX - 1);
+        e.acc.insert(e.config, c);
+        e.run(&e.approve_next_ix(1, 0, master(0, 0), &leaf(0, 1))).expect("u32::MAX - 1 + 1");
+        assert_eq!(rd_u32(&e.cfg(), C_SLOT_EPOCH), u32::MAX);
+    }
+
+    /// GOV-POINTER.md: the governance vault is the one the pointer names. `Env::governance` seeds the pointer with
+    /// the config this suite creates with GOV_SALT (as InitGovernance writes it, gov_tests.rs); no other Env has one.
+    #[test]
+    fn governance_is_the_vault_the_pointer_names() {
+        let e = Env::governance();
+        assert_eq!(e.config.to_bytes(), TEST_GOVERNANCE_CONFIG);
+        assert!(is_governance(&e.config.to_bytes()));
+        assert!(e.acc.contains_key(&Pubkey::new_from_array(GOV_POINTER)));
+        assert!(!Env::new().acc.contains_key(&Pubkey::new_from_array(GOV_POINTER)), "every other Env has no pointer");
+        let (ptr, bump) = Pubkey::find_program_address(&[GOV_SEED], &pid());
+        assert_eq!((ptr.to_bytes(), bump), (GOV_POINTER, 250), "gov_pointer_is_the_pda");
+    }
+    /// Tests: does the pointer the governance Envs carry name `config`? (It names TEST_GOVERNANCE_CONFIG.)
+    fn is_governance(config: &[u8; 32]) -> bool {
+        config == &TEST_GOVERNANCE_CONFIG
+    }
+    /// The pointer as InitGovernance writes it, naming `config` (vault: its vault PDA).
+    fn pointer_account(config: &Pubkey) -> AccountSharedData {
+        let (vault, _) = Pubkey::find_program_address(&[config.as_ref(), VAULT_SEED], &pid());
+        let mut d = vec![0u8; GOV_SPACE];
+        d[G_TYPE] = TYPE_GOV;
+        d[G_BUMP] = 250;
+        d[G_CONFIG..G_CONFIG + 32].copy_from_slice(config.as_ref());
+        d[G_VAULT..G_VAULT + 32].copy_from_slice(vault.as_ref());
+        let mut a = AccountSharedData::new(10 * SOL, GOV_SPACE, &pid());
+        a.set_data_from_slice(&d);
+        a
+    }
+
+    /// The upgradeable loader's builtin, a throwaway program's ProgramData whose upgrade authority is `auth`.
+    fn throwaway_programdata(e: &mut Env, auth: &Pubkey) -> (Pubkey, Pubkey) {
+        // (mollusk 0.15.1's keyed_account_for_bpf_loader_v3_program returns BPF loader 2, so name the builtin.)
+        let lk = mollusk_svm::program::loader_keys::LOADER_V3;
+        let (_, la) = mollusk_svm::program::create_keyed_account_for_builtin_program(&lk, "solana_bpf_loader_upgradeable_program");
+        e.acc.insert(lk, AccountSharedData::from(la));
+        let program = Pubkey::new_unique();
+        let (pd, _) = Pubkey::find_program_address(&[program.as_ref()], &lk);
+        let mut d = vec![3u8, 0, 0, 0];
+        d.extend_from_slice(&7u64.to_le_bytes());
+        d.push(1);
+        d.extend_from_slice(auth.as_ref());
+        d.extend_from_slice(&[0u8; 64]); // stands in for program bytes
+        let mut a = AccountSharedData::new(SOL, d.len(), &lk);
+        a.data_as_mut_slice().copy_from_slice(&d);
+        e.acc.insert(pd, a);
+        (program, pd)
+    }
+    /// A governance vault (3 seats, 2 to approve, 7-day lock, the loader allowed) with an approved version 4 payload
+    /// that moves `pd`'s upgrade authority to `target` (SetAuthorityChecked, tag 7): the hatch, out.
+    fn approved_hatch(e: &mut Env, pd: &Pubkey, target: &Pubkey) -> Vec<(Pubkey, bool)> {
+        let loader = Pubkey::new_from_array(BPF_LOADER_UPGRADEABLE);
+        e.create(2, 3, GOV_MIN_TIME_LOCK_SECS, &[loader]);
+        let mut p = exec_payload_v3(&[(*pd, 1), (e.vault, 2), (*target, 2), (loader, 0)], &[(3, vec![0, 1, 2], vec![7, 0, 0, 0])], &[], &[], &[]);
+        p[0] = 4;
+        p.push(0);
+        e.propose(ix::PROPOSE_EXEC, 1, &p).expect("a tag 7 to a signing target is a valid governance payload");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        e.now(T0 + GOV_MIN_TIME_LOCK_SECS as i64 + 1);
+        vec![(*pd, true), (e.vault, false), (*target, false), (loader, false)]
+    }
+    fn programdata_authority(e: &Env, pd: &Pubkey) -> Option<Pubkey> {
+        let d = e.get(pd).data().to_vec();
+        (d[12] == 1).then(|| Pubkey::new_from_array(d[13..45].try_into().unwrap()))
+    }
+
+    /// 1.17 rules 4 and 5: tag 7 on any ProgramData the vault controls (a throwaway program, for the rehearsal), and
+    /// the target signs the execute transaction.
+    #[test]
+    fn tag_7_moves_a_vault_controlled_programdata_only_when_the_target_signs() {
+        let mut e = Env::governance();
+        let target = Pubkey::new_unique();
+        e.acc.insert(target, AccountSharedData::new(SOL, 0, &system_program::id()));
+        let vault = e.vault;
+        let (_, pd) = throwaway_programdata(&mut e, &vault);
+        let keys = approved_hatch(&mut e, &pd, &target);
+        let unsigned = e.execute_ix(1, &keys);
+        assert_eq!(e.run(&unsigned), Err(err(VaultError::MissingSignature)), "the target must sign");
+        let mut signed = unsigned.clone();
+        signed.accounts[5 + 2].is_signer = true;
+        e.run(&signed).expect("hatch out");
+        assert_eq!(programdata_authority(&e, &pd), Some(target));
+    }
+
+    #[test]
+    fn tag_7_on_programdata_the_vault_does_not_control_is_refused() {
+        let mut e = Env::governance();
+        let target = Pubkey::new_unique();
+        let (_, pd) = throwaway_programdata(&mut e, &Pubkey::new_unique());
+        let keys = approved_hatch(&mut e, &pd, &target);
+        let mut ix = e.execute_ix(1, &keys);
+        ix.accounts[5 + 2].is_signer = true;
+        assert_eq!(e.run(&ix), Err(err(VaultError::LoaderDenied)), "refused by the vault before the loader is called");
+    }
+
+    /// 1.17 rule 3 at execute: a loader-owned account (here a ProgramData the vault controls) never reaches any
+    /// other callee, so no intermediary can call the loader with the vault's signature. Any vault, any payload.
+    #[test]
+    fn loader_owned_account_passed_to_another_callee_is_refused() {
+        let mut e = Env::new();
+        e.create(2, 3, 0, &[system_program::id()]);
+        let vault = e.vault;
+        let (_, pd) = throwaway_programdata(&mut e, &vault);
+        // A plain SOL transfer to it: the System program would allow it; the vault refuses to hand it on.
+        let payload = exec_payload_v3(&[(e.vault, 3), (pd, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(1))], &[], &[], &[(0, 1)]);
+        e.propose(ix::PROPOSE_EXEC, 1, &payload).expect("Finalize cannot see owners");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let keys = vec![(e.vault, true), (pd, true), (system_program::id(), false)];
+        assert_eq!(e.run(&e.execute_ix(1, &keys)), Err(err(VaultError::LoaderDenied)));
+    }
+
+    /// reviewer review 2026-11-20, finding 2: Buffer coverage of 1.17 rule 3 at execute. A Buffer the vault controls,
+    /// handed to another callee, is refused like a ProgramData.
+    #[test]
+    fn loader_buffer_passed_to_another_callee_is_refused() {
+        let mut e = Env::new();
+        e.create(2, 3, 0, &[system_program::id()]);
+        let vault = e.vault;
+        let buf = loader_buffer(&mut e, &vault);
+        let payload = exec_payload_v3(&[(e.vault, 3), (buf, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(1))], &[], &[], &[(0, 1)]);
+        e.propose(ix::PROPOSE_EXEC, 1, &payload).expect("Finalize cannot see owners");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let keys = vec![(e.vault, true), (buf, true), (system_program::id(), false)];
+        assert_eq!(e.run(&e.execute_ix(1, &keys)), Err(err(VaultError::LoaderDenied)));
+        assert_eq!(e.lamports(&buf), SOL, "nothing moved");
+    }
+
+    /// reviewer review 2026-11-20, finding 2: the executable-Program exemption of check_loader_accounts (PROGRESS-v4.md
+    /// item 1). A loader-owned executable Program account passed as a plain account is accepted.
+    #[test]
+    fn executable_program_account_is_exempt_from_the_positional_rule() {
+        let mut e = Env::new();
+        e.create(2, 3, 0, &[system_program::id()]);
+        let loader = Pubkey::new_from_array(BPF_LOADER_UPGRADEABLE);
+        let prog = Pubkey::new_unique();
+        e.acc.insert(prog, AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&prog)));
+        assert!(e.get(&prog).executable() && e.get(&prog).owner() == &loader);
+        // Rent-exempt to begin with: Agave 4.4 (mollusk 0.17) checks rent states after execution, as the runtime does.
+        let dest = Pubkey::new_unique();
+        e.acc.insert(dest, AccountSharedData::new(SOL, 0, &system_program::id()));
+        let payload = exec_payload_v3(&[(e.vault, 3), (dest, 1), (system_program::id(), 0), (prog, 0)], &[(2, vec![0, 1, 3], sol_transfer(1))], &[], &[], &[(0, 1)]);
+        e.propose(ix::PROPOSE_EXEC, 1, &payload).unwrap();
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let keys = vec![(e.vault, true), (dest, true), (system_program::id(), false), (prog, false)];
+        e.run(&e.execute_ix(1, &keys)).expect("a Program account as a plain account");
+        assert_eq!(e.lamports(&dest), SOL + 1);
+    }
+
+    /// reviewer review 2026-11-20, finding 2: an actual intermediary CPI attempt on the exec path. The stand-in pool,
+    /// allowed by the vault and signed for by it, is handed the vault's ProgramData and the loader id and calls tag 4
+    /// (positive control in swap_template_cannot_carry_the_loader_or_loader_owned_accounts). Finalize refuses the loader
+    /// id as an account; for a payload an older program finalized, execute refuses the ProgramData before any CPI
+    /// (and, if that check were gone, rule 6 refuses the outcome: PROGRESS-v4.md, guard-removal record).
+    #[test]
+    fn intermediary_cannot_call_the_loader_with_the_vaults_signature() {
+        let loader = Pubkey::new_from_array(BPF_LOADER_UPGRADEABLE);
+        let mut e = Env::new();
+        let pool = e.add_pool();
+        e.create(2, 3, 0, &[system_program::id(), pool]);
+        let vault = e.vault;
+        let (_, pd) = throwaway_programdata(&mut e, &vault);
+        let (record, pool_sol, attacker) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+        e.acc.insert(record, AccountSharedData::new(SOL, 41, &pool));
+        e.acc.insert(pool_sol, AccountSharedData::new(SOL, 0, &pool));
+        let keys = |l: Pubkey| vec![(vault, 3u8), (record, 1), (pool_sol, 1), (system_program::id(), 0), (pd, 1), (l, 0), (attacker, 0), (pool, 0)];
+        let ixs = vec![(7u8, vec![0u8, 1, 2, 3, 4, 5, 6], deposit_data(true, &vault))];
+        let attack = exec_payload_v3(&keys(loader), &ixs, &[], &[], &[(0, 1)]);
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &attack), Err(err(VaultError::LoaderDenied)), "Finalize: the loader id is never an account");
+        e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys(Pubkey::new_unique()), &ixs, &[], &[], &[(0, 1)])).unwrap();
+        inject_payload(&mut e, 1, &attack);
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let run: Vec<_> = keys(loader).iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+        assert_eq!(e.run(&e.execute_ix(1, &run)), Err(err(VaultError::LoaderDenied)), "execute");
+        assert_eq!(programdata_authority(&e, &pd), Some(vault), "the vault keeps its program");
     }
 
     /// keys: (pubkey, flags), ixs: (prog_idx, account idxs, data)
@@ -360,24 +743,76 @@ mod tests {
         assert!(c[C_ALLOWLIST + 32 * MAX_ALLOWLIST..C_SETTINGS_EPOCH].iter().chain(&c[C_SETTINGS_EPOCH + 4..]).all(|b| *b == 0), "and nothing stands in the rest of the account's tail");
     }
 
+    /// CreateMultisig (3) is retired (ONE-PUSH-DESIGN-v4.md 1.1): refused on any data, the create it used to accept
+    /// included, and nothing is written. New vaults are made at v5 (tag 33).
     #[test]
-    fn create_rejects_hybrid_no_margin_and_bad_sets() {
+    fn tag_3_is_refused() {
         let mut e = Env::new();
-        let hybrid = e.create_ix(e.create_data(2, 3, 0, &[], [9u8; 32]));
-        assert_eq!(e.run(&hybrid), Err(err(VaultError::HybridRemoved)));
-        let no_margin = e.create_ix(e.create_data(3, 3, 0, &[], [0u8; 32]));
-        assert_eq!(e.run(&no_margin), Err(err(VaultError::NoMargin)));
-        let mut dup = e.create_data(2, 3, 0, &[], [0u8; 32]);
-        let l0 = leaf(0, 0);
-        dup[1 + 80 + 32..1 + 80 + 64].copy_from_slice(&l0); // slot 1 = slot 0
-        assert_eq!(e.run(&e.create_ix(dup)), Err(err(VaultError::DuplicateLeaf)));
-        let too_long = e.create_ix(e.create_data(2, 3, MAX_TIME_LOCK_SECS + 1, &[], [0u8; 32]));
-        assert_eq!(e.run(&too_long), Err(err(VaultError::TimeLockOutOfRange)));
-        let denied = e.create_ix(e.create_data(2, 3, 0, &[Pubkey::new_from_array(COMPUTE_BUDGET)], [0u8; 32]));
-        assert_eq!(e.run(&denied), Err(err(VaultError::DeniedProgram)));
+        let accepted = e.create_data(2, 3, 0, &[system_program::id()], [0u8; 32]);
+        for data in [accepted.clone(), accepted[..accepted.len() - 32].to_vec(), vec![ix::CREATE_MULTISIG], [ix::CREATE_MULTISIG; 600].to_vec()] {
+            assert_eq!(e.run(&e.create_ix(data.clone())), Err(err(VaultError::RetiredInstruction)));
+            assert_eq!(e.run(&Instruction::new_with_bytes(pid(), &data, vec![])), Err(err(VaultError::RetiredInstruction)));
+        }
+        assert!(e.get(&e.config).data().is_empty() && e.lamports(&e.config) == 0, "no config account");
+        assert_eq!(e.lamports(&e.proposer), 100 * SOL, "nothing paid");
+    }
+
+    /// The test helper that stands in for tag 3 (Env::write_v4) writes exactly the account the last binary with tag 3
+    /// made: same data, rent, owner and address, and the same rent taken from the payer. The vectors were captured
+    /// from that binary (sha256 bd28ae77…, commit d348511 source) by running tag 3 on these four creates.
+    #[test]
+    fn v4_config_writer_matches_what_tag_3_made() {
+        let text = std::fs::read_to_string("test-fixtures/tag3-golden/vectors.txt").expect("golden vectors");
+        let mut seen = 0;
+        for line in text.lines() {
+            let w: Vec<&str> = line.split(' ').collect();
+            let mut e = if w[0] == "d_governance_loader" { Env::governance() } else { Env::new() };
+            let before = e.lamports(&e.proposer);
+            match w[0] {
+                "a_2of3_system" => e.create(2, 3, 0, &[system_program::id()]),
+                "b_2of5_lock600_system_token" => e.create(2, 5, 600, &[system_program::id(), token_program()]),
+                "c_open_mode" => {
+                    let mut d = e.create_data(2, 3, 0, &[], [0u8; 32]);
+                    d[35] = 1;
+                    e.write_v4(&d).unwrap();
+                }
+                "d_governance_loader" => e.create(2, 3, GOV_MIN_TIME_LOCK_SECS, &[Pubkey::new_from_array(BPF_LOADER_UPGRADEABLE)]),
+                other => panic!("unknown vector {other}"),
+            }
+            let a = e.get(&e.config);
+            let hex: String = a.data().iter().map(|b| format!("{:02x}", b)).collect();
+            let expected_rent = rent_floor(CONFIG_SPACE);
+            // Golden bytes/owner are rent-independent; its lamport columns used 6,960 effective lamports/byte.
+            let golden_rent = (128 + CONFIG_SPACE as u64) * 6_960;
+            assert_eq!(golden_rent.to_string(), w[1], "{}: golden rent", w[0]);
+            assert_eq!(golden_rent.to_string(), w[3], "{}: golden payment", w[0]);
+            assert_eq!(a.lamports(), expected_rent, "{}: rent", w[0]);
+            assert_eq!(a.owner().to_string(), w[2], "{}: owner", w[0]);
+            assert_eq!(before - e.lamports(&e.proposer), expected_rent, "{}: paid by the creator", w[0]);
+            assert_eq!(hex, w[4], "{}: config bytes", w[0]);
+            seen += 1;
+        }
+        assert_eq!(seen, 4);
     }
 
     // ---------------- full flow ----------------
+
+    #[test]
+    fn version_4_preserves_signed_payload_and_spend_limits() {
+        let mut e = Env::new();
+        e.create(2, 3, 0, &[system_program::id()]);
+        let dest = Pubkey::new_unique();
+        let mut payload = transfer_payload(&e, dest, SOL);
+        payload[0] = 4;
+        payload.push(0); // no loader upgrades, therefore no buffer commitments
+        e.propose(ix::PROPOSE_EXEC, 1, &payload).unwrap();
+        let (p, _) = e.pdas(1);
+        assert_eq!(key_at(e.get(&p).data(), P_PAYLOAD_HASH), &solana_nostd_sha256::hash(&payload));
+        e.approve(1, 0).unwrap();
+        e.approve(1, 2).unwrap();
+        e.run(&e.execute_ix(1, &transfer_keys(&e, dest))).unwrap();
+        assert_eq!(e.lamports(&dest), SOL);
+    }
 
     #[test]
     fn sol_transfer_end_to_end_replaces_the_keys_that_signed() {
@@ -526,7 +961,7 @@ mod tests {
         let mut e = Env::new();
         let mut d = e.create_data(2, 3, 0, &[system_program::id()], [0u8; 32]);
         d[81..81 + 32].copy_from_slice(&solana_nostd_sha256::hash(&[wots::w16::pubkey_leaf(&master(0, 0)), leaf(1, 0)].concat()));
-        e.run(&e.create_ix(d)).expect("create");
+        e.write_v4(&d).expect("create");
         e.acc.insert(e.vault, AccountSharedData::new(10 * SOL, 0, &system_program::id()));
         let dest = Pubkey::new_unique();
         e.propose(ix::PROPOSE_EXEC, 1, &transfer_payload(&e, dest, SOL)).unwrap();
@@ -553,7 +988,7 @@ mod tests {
         let mut d = e.create_data(2, 3, 0, &[system_program::id()], [0u8; 32]);
         let ends_in_zero = solana_nostd_sha256::hash(&[wots::w16::pubkey_leaf(&master(2, 0)), [0u8; 32]].concat());
         d[81 + 64..81 + 96].copy_from_slice(&ends_in_zero);
-        e.run(&e.create_ix(d)).expect("create");
+        e.write_v4(&d).expect("create");
         e.acc.insert(e.vault, AccountSharedData::new(10 * SOL, 0, &system_program::id()));
         assert_eq!(key_at(&e.cfg(), C_LEAVES + 64), &ends_in_zero);
         e.propose(ix::PROPOSE_EXEC, 1, &transfer_payload(&e, Pubkey::new_unique(), SOL)).unwrap();
@@ -602,52 +1037,59 @@ mod tests {
 
     // ---------------- fresh proof at execution (payload version 2, §3.1a) ----------------
 
-    /// A private spend as the vault sees it: one call to the pool whose proof (192 B) and tree positions (4 B) are
-    /// left open, then a plain payment. Returns (payload the members approve, keys for execute).
-    fn spend_payload(e: &Env, pool: Pubkey, dest: Pubkey, annex: &[u8]) -> (Vec<u8>, Vec<(Pubkey, bool)>) {
-        let mut call = vec![7u8; 204]; // 0: tag · 1..193 proof · 193..200 other pinned bytes · 200..204 tree positions
-        call[1..193].fill(0);
-        call[200..204].fill(0);
-        let p = exec_payload_v2(
-            &[(e.vault, 3), (dest, 1), (system_program::id(), 0), (pool, 0)],
-            &[(3, vec![0], call), (2, vec![0, 1], sol_transfer(SOL))],
-            &[(0, 1, 192), (0, 200, 4)],
-            annex,
-        );
-        let p = { let mut q = p; q[0] = 3; q.push(1); q.push(0); q.extend_from_slice(&SOL.to_le_bytes()); q }; // spend limit: the vault may lose SOL
-        (p, vec![(e.vault, true), (dest, true), (system_program::id(), false), (pool, false)])
+    // Test pool uses proof bytes to simulate accepted/rejected payouts. The
+    // approved public amount remains fixed; this is not a cryptographic proof.
+    fn unshield_fill(amount: u64) -> Vec<u8> {
+        let mut fill = vec![9; 196];
+        fill[..8].copy_from_slice(&amount.to_le_bytes());
+        fill
     }
 
-    #[test]
-    fn fresh_bytes_are_written_at_execute_and_judged_by_the_called_program() {
-        let mut e = Env::new();
-        let pool = e.add_pool();
-        e.create(2, 3, 0, &[system_program::id(), pool]);
-        let dest = Pubkey::new_unique();
-        let (payload, keys) = spend_payload(&e, pool, dest, &[0xEE; 300]);
-        e.propose(ix::PROPOSE_EXEC, 1, &payload).expect("propose+finalize");
-        let (p, b) = e.pdas(1);
-        assert_eq!(key_at(e.get(&p).data(), P_PAYLOAD_HASH), &solana_nostd_sha256::hash(&payload), "members approve the payload with the open bytes zero");
-        e.approve(1, 0).expect("approve 0");
-        e.approve(1, 1).expect("approve 1");
+    // Independently encoded SDK 0.9.0-alpha confidentialSigner transact, one SOL
+    // withdrawal, one output with an account owner tag and 215 bytes of note data.
+    // Proof offset 361; with one input/tree, total length 592 (V4-DESIGN §5.6).
+    fn rings_call(inputs: u8, trees: u8) -> (Vec<u8>, Vec<(u8, u16, u16)>) {
+        let mut d = vec![16];
+        d.extend_from_slice(&[255; 8]);
+        d.extend_from_slice(&[7; 49]); // viewing public key and salt
+        d.extend_from_slice(&[1, 1]); // one SOL withdrawal
+        d.extend_from_slice(&1_000u64.to_le_bytes());
+        d.extend_from_slice(&[0, 0, 1]); // absent data hashes, one output
+        d.extend_from_slice(&[7; 32]);
+        d.extend_from_slice(&[1, 0, 1, 215, 0]); // account owner, present note
+        d.extend_from_slice(&[7; 215]);
+        d.push(0); // messages
+        d.extend_from_slice(&[7; 32]); // private transaction hash
+        d.extend_from_slice(&[0, 0, inputs, 1, 1]); // circuit kind and shape
+        assert_eq!(d.len(), 361);
+        d.extend_from_slice(&[0; 192]);
+        d.push(inputs);
+        for i in 0..inputs { d.extend_from_slice(&[7; 32]); d.push(i % trees); }
+        d.push(trees);
+        let tree_at = d.len() as u16;
+        d.resize(d.len() + 4 * trees as usize, 0);
+        (d, vec![(0, 361, 192), (0, tree_at, 4 * trees as u16)])
+    }
 
-        // The number of supplied bytes must be exactly what the members left open.
-        assert_eq!(e.run(&e.execute_ix(1, &keys)), Err(err(VaultError::MalformedData)));
-        assert_eq!(e.run(&e.execute_fill_ix(1, &keys, &[9; 195])), Err(err(VaultError::MalformedData)));
-        assert_eq!(e.run(&e.execute_fill_ix(1, &keys, &[9; 197])), Err(err(VaultError::MalformedData)));
-        // Bytes the called program refuses fail the whole instruction with that program's own error. (A failed
-        // instruction changes nothing on chain, so the proposal stays open and no key is used up.)
-        let mut bad = [9u8; 196];
-        bad[195] = 0;
-        assert_eq!(e.run(&e.execute_fill_ix(1, &keys, &bad)), Err(InstructionError::Custom(7008)));
-        // Good bytes, tried as often as needed: the pool call goes through and so does the pinned payment after it.
-        e.run(&e.execute_fill_ix(1, &keys, &[9; 196])).expect("execute with fresh bytes");
-        assert_eq!(e.lamports(&dest), SOL);
-        assert_eq!(e.lamports(&p), 0);
-        assert_eq!(e.lamports(&b), 0);
-        let c = e.cfg();
-        assert_eq!(rd_u64(&c, C_OPEN_NONCE), 0);
-        assert_eq!((0..3).map(|i| rd_u32(&c, C_SLOT_EPOCH + 4 * i)).collect::<Vec<_>>(), vec![1, 1, 0]);
+    /// The old Rings proof ranges are well-formed fills on a program that is not a token program. They are FillDenied.
+    /// A fully committed instruction (no open range) is still accepted.
+    #[test]
+    fn rings_shaped_fills_are_denied() {
+        use crate::payload::ExecView;
+        let mut cfg = vec![0; CONFIG_SPACE];
+        cfg[C_FLAGS] = FLAG_OPEN_MODE;
+        let keys = [(pool_id(), 0)];
+        let check = |ixs: &[(u8, Vec<u8>, Vec<u8>)], fills: &[(u8, u16, u16)]| {
+            let p = exec_payload_v2(&keys, ixs, fills, &[]);
+            ExecView::parse(&p).and_then(|v| v.validate(&[1; 32], &cfg, &[2; 32], &[3; 32], false))
+        };
+        let denied = Err(VaultError::FillDenied.into());
+        for (inputs, trees) in [(1, 1), (2, 1), (2, 2)] {
+            let (d, f) = rings_call(inputs, trees);
+            assert_eq!(check(&[(0, vec![], d)], &f), denied, "inputs {inputs} trees {trees}");
+        }
+        let (base, _) = rings_call(1, 1);
+        assert_eq!(check(&[(0, vec![], base)], &[]), Ok(()), "a fully committed instruction has no fill");
     }
 
     #[test]
@@ -683,6 +1125,18 @@ mod tests {
     }
 
     #[test]
+    fn rings_fills_cannot_choose_public_amounts() {
+        let mut e = Env::new();
+        let pool = e.add_pool();
+        e.create(2, 3, 0, &[pool]);
+        // The old policy accepts ANY zero bytes of ANY instruction to Rings.
+        let p = exec_payload_v2(&[(e.vault, 3), (pool, 0)],
+            &[(1, vec![0], vec![0xf0, 0, 0, 0, 0, 0, 0, 0, 0])],
+            &[(0, 1, 8)], &[]);
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &p), Err(err(VaultError::FillDenied)));
+    }
+
+    #[test]
     fn finalize_enforces_fill_rules() {
         let mut e = Env::new();
         let pool = e.add_pool();
@@ -696,8 +1150,8 @@ mod tests {
 
         // The case the rule exists for: an executor must never choose a payment's amount.
         assert_eq!(go(&[call(vec![7; 8]), (2, vec![0, 1], sol_transfer(0))], &[(1, 4, 8)]), Err(err(VaultError::FillDenied)));
-        // What the members approve has zeros where bytes are open.
-        assert_eq!(go(&[call(vec![7; 8]), pay.clone()], &[(0, 2, 4)]), bad);
+        // A fill whose program is not Token or Token-2022 is FillDenied before the zero-byte check.
+        assert_eq!(go(&[call(vec![7; 8]), pay.clone()], &[(0, 2, 4)]), Err(err(VaultError::FillDenied)), "a fill on the pool is not a burn");
         // Shape of the table.
         let z = || { let mut d = vec![7u8; 16]; d[4..12].fill(0); call(d) };
         assert_eq!(go(&[z(), pay.clone()], &[(0, 4, 0)]), bad, "empty range");
@@ -707,21 +1161,22 @@ mod tests {
         assert_eq!(go(&[z(), pay.clone()], &[(2, 4, 4)]), bad, "no such instruction");
         assert_eq!(go(&[z(), pay.clone()], &[(0, 4, 1), (0, 5, 1), (0, 6, 1), (0, 7, 1), (0, 8, 1)]), bad, "more than MAX_FILLS");
         assert_eq!(go(&[call(vec![0; 600]), pay.clone()], &[(0, 0, 513)]), bad, "more than MAX_FILL_BYTES");
-        go(&[call(vec![0; 600]), pay.clone()], &[(0, 0, 256), (0, 256, 256)]).expect("two adjacent ranges, 512 bytes in all");
+        assert_eq!(go(&[call(vec![0; 600]), pay.clone()], &[(0, 0, 256), (0, 256, 256)]), Err(err(VaultError::FillDenied)), "P15 now rejects arbitrary adjacent ranges even at the P14 limit");
+        let (data, ranges) = rings_call(1, 1);
+        assert_eq!(go(&[call(data), pay.clone()], &ranges), Err(err(VaultError::FillDenied)), "a Rings-shaped fill is not a burn");
         drop(go);
 
-        // Trailer framing.
-        e.now(T0 + COUNT0_CANCEL_MIN_AGE_SECS);
-        e.run(&e.cancel_ix(1, Some(e.proposer))).expect("cancel");
-        let good = exec_payload_v2(&keys, &[z(), pay.clone()], &[(0, 4, 8)], &[1, 2, 3]);
+        // Trailer framing on a fill-free payment. The refused proposes above did not open a nonce.
+        let plain = [(e.vault, 3), (dest, 1), (system_program::id(), 0)];
+        let good = exec_payload_v2(&plain, &[pay], &[], &[1, 2, 3]);
         let mut extra = good.clone();
         extra.push(0);
-        assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &extra), Err(err(VaultError::TrailingBytes)));
-        assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &good[..good.len() - 1]), Err(err(VaultError::MalformedPayload)), "annex shorter than its length");
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &extra), Err(err(VaultError::TrailingBytes)));
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &good[..good.len() - 1]), Err(err(VaultError::MalformedPayload)), "annex shorter than its length");
         let mut v4 = good.clone();
         v4[0] = 4;
-        assert_eq!(e.propose(ix::PROPOSE_EXEC, 2, &v4), Err(err(VaultError::MalformedPayload)));
-        e.propose(ix::PROPOSE_EXEC, 2, &good).expect("well-formed");
+        assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &v4), Err(err(VaultError::MalformedPayload)));
+        e.propose(ix::PROPOSE_EXEC, 1, &good).expect("well-formed");
     }
 
     #[test]
@@ -794,6 +1249,229 @@ mod tests {
         assert_eq!(rd_u64(e.get(&dst).data(), 64), 700);
     }
 
+    /// reviewer V6 audit 11-27 (D1), v4: a filled Burn's amount is chosen by whoever executes. Its source must be a vault
+    /// token account, where the signed spend limit bounds it. Burning as an approved delegate from a holder's account
+    /// is refused (59) before any CPI; the same filled burn from the vault's own account passes within its limit.
+    #[test]
+    fn a_filled_burn_must_come_from_a_vault_token_account() {
+        for own in [false, true] {
+            let mut e = Env::new();
+            e.add_token();
+            e.create(2, 3, 0, &[token_program()]);
+            let (mint, src) = (Pubkey::new_unique(), Pubkey::new_unique());
+            let mut m = mint_account();
+            m.data_as_mut_slice()[36..44].copy_from_slice(&1_000u64.to_le_bytes());
+            e.acc.insert(mint, m);
+            let mut t = token_account(&mint, &if own { e.vault } else { Pubkey::new_unique() }, 1_000);
+            if !own { // the vault is this holder's approved delegate for all 1,000
+                let d = t.data_as_mut_slice();
+                d[72] = 1;
+                d[76..108].copy_from_slice(e.vault.as_ref());
+                d[121..129].copy_from_slice(&1_000u64.to_le_bytes());
+            }
+            e.acc.insert(src, t);
+            let keys = [(e.vault, 2), (src, 1), (mint, 1), (token_program(), 0)];
+            let burn = (3u8, vec![1u8, 2, 0], [vec![8u8], vec![0u8; 8]].concat());
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[burn], &[(0, 1, 8)], &[], &[(1, 7)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let run = vec![(e.vault, false), (src, true), (mint, true), (token_program(), false)];
+            if own {
+                assert_eq!(e.run(&e.execute_fill_ix(1, &run, &8u64.to_le_bytes())), Err(err(VaultError::SpendLimitExceeded)), "8 against a limit of 7");
+                e.run(&e.execute_fill_ix(1, &run, &7u64.to_le_bytes())).expect("7 of the vault's own, within its limit");
+                assert_eq!(rd_u64(e.get(&src).data(), 64), 993);
+            } else {
+                assert_eq!(e.run(&e.execute_fill_ix(1, &run, &1_000u64.to_le_bytes())), Err(err(VaultError::FillDenied)), "a holder's whole balance");
+                assert_eq!(rd_u64(e.get(&src).data(), 64), 1_000);
+            }
+        }
+    }
+
+    /// owner 11-22 item 20 (dust), v4: a vault token account holding 1 lamport above its rent closes to the vault; to another
+    /// key it is refused (66), as is a close to the vault in an execute where another program's step names the account.
+    #[test]
+    fn dust_closes_only_to_the_vault() {
+        for case in ["vault", "other", "other program"] {
+            let mut e = Env::new();
+            e.add_token();
+            e.create(2, 3, 0, &[token_program(), system_program::id()]);
+            let (mint, acc, other) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+            e.acc.insert(mint, mint_account());
+            let mut t = token_account(&mint, &e.vault, 0);
+            t.set_lamports(rent_floor(165) + 1); // its rent and 1 lamport of dust
+            e.acc.insert(acc, t);
+            e.acc.insert(other, AccountSharedData::new(0, 0, &system_program::id()));
+            let (keys, ixs) = match case {
+                "vault" => (vec![(e.vault, 3), (acc, 1), (token_program(), 0)], vec![(2u8, vec![1u8, 0, 0], vec![9u8])]),
+                "other" => (vec![(e.vault, 3), (acc, 1), (other, 1), (token_program(), 0)], vec![(3u8, vec![1u8, 2, 0], vec![9u8])]),
+                // a System step naming the account (a transfer of 0 to it), then the close to the vault
+                _ => (vec![(e.vault, 3), (acc, 1), (token_program(), 0), (system_program::id(), 0)], vec![(3u8, vec![0u8, 1], sol_transfer(0)), (2u8, vec![1u8, 0, 0], vec![9u8])]),
+            };
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &ixs, &[], &[], &[(1, u64::MAX)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            let before = e.lamports(&e.vault);
+            let r = e.run(&e.execute_ix(1, &run));
+            if case == "vault" {
+                r.expect("rent and dust back to the vault");
+                assert_eq!(e.lamports(&e.vault), before + (rent_floor(165) + 1));
+            } else {
+                assert_eq!(r, Err(err(VaultError::SpendLimitExceeded)), "{case}");
+            }
+        }
+    }
+
+    /// Audit r21 (reviewer M), v4: the dust a vault token account closes into the vault counts against the vault's own SOL
+    /// limit, so a later step cannot pass it on (its rent may leave, as an empty account's close always let it). For
+    /// classic wrapped SOL the amount counts at the account (its limit), only the SOL above that and its rent at the vault.
+    #[test]
+    fn dust_closed_to_the_vault_counts_at_the_vault() {
+        const RENT: u64 = rent_floor(165);
+        for (native, pay, vault_limit, ok) in [
+            (false, RENT, 0, true), (false, RENT + 5_000, 0, false), (false, RENT + 5_000, 5_000, true),
+            (true, RENT + 50_000, 0, true), (true, RENT + 50_000 + 5_000, 0, false), (true, RENT + 50_000 + 5_000, 5_000, true),
+        ] {
+            let mut e = Env::new();
+            e.add_token();
+            e.create(2, 3, 0, &[token_program(), system_program::id()]);
+            let (mint, acc, other) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+            e.acc.insert(mint, mint_account());
+            let mut t = if native { native_account(&e.vault, 50_000) } else { token_account(&mint, &e.vault, 0) };
+            t.set_lamports(t.lamports() + 5_000); // 5,000 lamports of dust
+            e.acc.insert(acc, t);
+            e.acc.insert(other, AccountSharedData::new(SOL, 0, &system_program::id()));
+            let keys = vec![(e.vault, 3), (acc, 1), (other, 1), (token_program(), 0), (system_program::id(), 0)];
+            let ixs = vec![(3u8, vec![1u8, 0, 0], vec![9u8]), (4u8, vec![0u8, 2], sol_transfer(pay))];
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &ixs, &[], &[], &[(0, vault_limit), (1, u64::MAX)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            let r = e.run(&e.execute_ix(1, &run));
+            if ok { r.expect("within the limit"); } else { assert_eq!(r, Err(err(VaultError::SpendLimitExceeded)), "{native} {pay} {vault_limit}"); }
+        }
+    }
+
+    /// Audit r21 (reviewer M; lead, from the client mirror), real Token-2022, v4: dust a vault token account gives the
+    /// vault by WithdrawExcessLamports (the account stays open at its rent) counts at the vault like a close's: paid on
+    /// with the vault's limit 0 it is refused (66); within a limit of 5,000 it passes.
+    #[test]
+    fn dust_withdrawn_to_the_vault_counts_at_the_vault() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED dust_withdrawn_to_the_vault_counts_at_the_vault: {T22_FIXTURE} is missing");
+            return;
+        };
+        for (vault_limit, ok) in [(0u64, false), (4_999, false), (5_000, true)] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22(), system_program::id()]);
+            let mint = Pubkey::new_unique();
+            let mut md = mint_2022_data(&[]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let (acc, other) = (Pubkey::new_unique(), Pubkey::new_unique());
+            let mut t = token_account_2022(&mint, &e.vault, 0, false);
+            t.set_lamports(rent_floor(165) + 5_000);
+            e.acc.insert(acc, t);
+            e.acc.insert(other, AccountSharedData::new(SOL, 0, &system_program::id()));
+            let keys = vec![(e.vault, 3), (acc, 1), (other, 1), (t22(), 0), (system_program::id(), 0)];
+            let ixs = vec![(3u8, vec![1u8, 0, 0], vec![38u8]), (4u8, vec![0u8, 2], sol_transfer(5_000))];
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &ixs, &[], &[], &[(0, vault_limit), (1, u64::MAX)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            let r = e.run(&e.execute_ix(1, &run));
+            if ok {
+                r.expect("within the limit");
+                assert_eq!(e.lamports(&acc), rent_floor(165), "the account left at its rent");
+            } else {
+                assert_eq!(r, Err(err(VaultError::SpendLimitExceeded)), "limit {vault_limit}");
+            }
+        }
+    }
+
+    /// Audit r21 fix check (reviewer L2), real Token-2022, v4: Token-2022 wrapped SOL (amount 50,000, dust 5,000) closed into
+    /// the vault and paid on counts once, like classic: its amount at the account's limit (50,000 passes, 49,999 is 66),
+    /// only the dust at the vault's (rent + amount out with the vault's limit 0 passes; 5,000 more is 66, or passes with
+    /// a vault limit of 5,000).
+    #[test]
+    fn token_2022_wrapped_sol_closed_to_the_vault_counts_once() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_wrapped_sol_closed_to_the_vault_counts_once: {T22_FIXTURE} is missing");
+            return;
+        };
+        const RENT: u64 = rent_floor(165);
+        const A: u64 = 50_000;
+        for (acc_limit, pay, vault_limit, ok) in [
+            (u64::MAX, RENT + A, 0, true), (u64::MAX, RENT + A + 5_000, 0, false), (u64::MAX, RENT + A + 5_000, 5_000, true),
+            (A, RENT + A, 0, true), (A - 1, RENT + A, 0, false),
+        ] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22(), system_program::id()]);
+            let (acc, other) = (Pubkey::new_unique(), Pubkey::new_unique());
+            let mut t = token_account_2022(&Pubkey::new_from_array(NATIVE_MINT_2022), &e.vault, A, false);
+            {
+                let d = t.data_as_mut_slice();
+                d[109..113].copy_from_slice(&1u32.to_le_bytes()); // is_native = Some(rent)
+                d[113..121].copy_from_slice(&RENT.to_le_bytes());
+            }
+            t.set_lamports(RENT + A + 5_000); // 5,000 lamports of dust
+            e.acc.insert(acc, t);
+            e.acc.insert(other, AccountSharedData::new(SOL, 0, &system_program::id()));
+            let keys = vec![(e.vault, 3), (acc, 1), (other, 1), (t22(), 0), (system_program::id(), 0)];
+            let ixs = vec![(3u8, vec![1u8, 0, 0], vec![9u8]), (4u8, vec![0u8, 2], sol_transfer(pay))];
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &ixs, &[], &[], &[(0, vault_limit), (1, acc_limit)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            let r = e.run(&e.execute_ix(1, &run));
+            if ok {
+                r.expect("within the limits");
+                assert_eq!(e.lamports(&acc), 0, "closed");
+            } else {
+                assert_eq!(r, Err(err(VaultError::SpendLimitExceeded)), "{acc_limit} {pay} {vault_limit}");
+            }
+        }
+    }
+
+    /// Audit r21 (reviewer F6): the step checks' largest case built so far on the v4 path (ExecuteExec), measured: 56 keys (53
+    /// writable vault token accounts), 16 token transfers in a chain, each step naming 6 accounts. Every boundary
+    /// post-checks all 53 writable keys and scans all 56 for hooks; the end measures every holding (the dust rule walks all
+    /// 16 steps per holding). (A step naming many more accounts runs out of the 32 KB heap first: each CPI's account
+    /// lists stay allocated.)
+    #[test]
+    fn execute_worst_case_compute_units() {
+        let mut e = Env::new();
+        e.add_token();
+        e.create(2, 3, 0, &[token_program()]);
+        let mint = Pubkey::new_unique();
+        e.acc.insert(mint, mint_account());
+        let n = 53u8;
+        let accts: Vec<Pubkey> = (0..n).map(|_| Pubkey::new_unique()).collect();
+        for a in &accts {
+            e.acc.insert(*a, token_account(&mint, &e.vault, 1_000));
+        }
+        let mut keys = vec![(e.vault, 2u8), (token_program(), 0), (mint, 0)];
+        keys.extend(accts.iter().map(|a| (*a, 1u8)));
+        // step k: accts[k] -> accts[k + 1], naming 4 more keys in turn so that every key is used
+        let ixs: Vec<_> = (0..16u8).map(|k| {
+            let (s, d) = (3 + k, 4 + k);
+            let mut accs = vec![s, d, 0];
+            accs.extend((0..4u8).map(|j| 2 + (k * 4 + j) % (n + 1)).filter(|x| *x != s && *x != d));
+            (1u8, accs, [vec![3u8], 1u64.to_le_bytes().to_vec()].concat())
+        }).collect();
+        e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &ixs, &[], &[], &[(3, 1)])).expect("propose");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+        e.run(&e.execute_ix(1, &run)).expect("16 transfers");
+        println!("worst-case execute CU: {} (56 keys, 16 steps)", e.cu);
+        assert!(e.cu < 1_400_000);
+    }
+
     /// Review 2026-11-16 round 1: SOL in a vault token account counts (beyond its rent), and minting a token whose mint
     /// authority is the vault counts as a loss the members must allow.
     #[test]
@@ -806,7 +1484,7 @@ mod tests {
         { let mut d = m.data().to_vec(); d[0] = 1; d[4..36].copy_from_slice(e.vault.as_ref()); d[36..44].copy_from_slice(&1_000u64.to_le_bytes()); m.set_data_from_slice(&d); }
         e.acc.insert(mint, m);
         let mut t = token_account(&mint, &e.vault, 0);
-        t.set_lamports(SOL + 2_039_280); // a full SOL parked on an empty token account, beyond its rent
+        t.set_lamports(SOL + rent_floor(165)); // a full SOL parked on an empty token account, beyond its rent
         e.acc.insert(acc, t);
         e.acc.insert(thief, AccountSharedData::new(0, 0, &system_program::id()));
         // Close the empty account to someone else: amount 0 → 0, but the SOL leaves. Refused whatever the table says about the amount.
@@ -871,6 +1549,27 @@ mod tests {
         assert_eq!(e.lamports(&dest), SOL);
     }
 
+    /// A proposal account written with P_THRESHOLD_AT near i64::MAX (not a clock the program would store) must fail
+    /// the time-lock add instead of wrapping. The account is written directly; nothing moves.
+    #[test]
+    fn execute_refuses_a_time_lock_that_overflows() {
+        let mut e = Env::new();
+        e.create(2, 3, 3_600, &[system_program::id()]);
+        let dest = Pubkey::new_unique();
+        e.propose(ix::PROPOSE_EXEC, 1, &transfer_payload(&e, dest, SOL)).unwrap();
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let (pp, _) = e.pdas(1);
+        let mut p = e.get(&pp);
+        wr_i64(p.data_as_mut_slice(), P_THRESHOLD_AT, i64::MAX);
+        e.acc.insert(pp, p);
+        let before = e.get(&pp).data().to_vec();
+        let vault_before = e.lamports(&e.vault);
+        assert_eq!(e.run(&e.execute_ix(1, &transfer_keys(&e, dest))), Err(InstructionError::ArithmeticOverflow));
+        assert_eq!(e.get(&pp).data(), before.as_slice(), "proposal unchanged");
+        assert_eq!(e.lamports(&e.vault), vault_before, "nothing moved");
+    }
+
     #[test]
     fn execute_refuses_to_brick_the_vault() {
         // System Assign of the vault to another owner would brick it; the post-check reverts the whole execute.
@@ -882,6 +1581,28 @@ mod tests {
         e.approve(1, 0).unwrap();
         e.approve(1, 1).unwrap();
         assert_eq!(e.run(&e.execute_ix(1, &[(e.vault, true), (system_program::id(), false)])), Err(err(VaultError::VaultTampered)));
+    }
+
+    /// owner 11-22 F1 (audit r21 reviewer F1), v4 (ExecuteExec): a System step naming, read-only and unchanged, a mint with
+    /// confidential transfers whose mint authority and permanent delegate are both the vault's is refused (68); with no
+    /// permanent delegate it passes. Covers check_confidential's v4 call site in execute.rs (restored after the Rings
+    /// removal dropped it; it never used Rings). The mint helper is the v5 one (tests_v5.rs, same module).
+    #[test]
+    fn execute_confidential_mint_named_by_another_program_refused() {
+        for pd in [true, false] {
+            let mut e = Env::new();
+            e.create(2, 3, 0, &[system_program::id()]);
+            let mint = confidential_mint(&mut e, pd);
+            let dest = Pubkey::new_unique();
+            e.acc.insert(dest, AccountSharedData::new(SOL, 0, &system_program::id()));
+            let keys = [(e.vault, 3), (dest, 1), (system_program::id(), 0), (mint, 0)];
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[(2, vec![0, 1, 3], sol_transfer(1))], &[], &[], &[(0, 1)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            let r = e.run(&e.execute_ix(1, &run));
+            if pd { assert_eq!(r, Err(err(VaultError::ConfidentialUnsupported))); } else { r.expect("no permanent delegate"); }
+        }
     }
 
     // ---------------- cancel ----------------
@@ -918,15 +1639,11 @@ mod tests {
         e.propose(ix::PROPOSE_EXEC, 2, &payload).expect("lock released");
     }
 
-    /// Scheme 1 (8-bit digits, 1088-byte signatures) was the devnet format until 2026-11-11. No vault can be made
-    /// with it and no member added under it.
+    /// Scheme 1 (8-bit digits, 1088-byte signatures) was the devnet format until 2026-11-11. No member can be added
+    /// under it (tag 3, which also refused it at creation, is retired).
     #[test]
     fn the_old_signature_scheme_is_refused() {
         let mut e = Env::new();
-        let mut d = e.create_data(2, 3, 0, &[system_program::id()], [0u8; 32]);
-        assert_eq!(d[73..81], [2, 2, 2, 0, 0, 0, 0, 0]);
-        d[74] = 1;
-        assert_eq!(e.run(&e.create_ix(d)), Err(err(VaultError::UnsupportedScheme)));
         e.create(2, 3, 0, &[system_program::id()]);
         let mut p = vec![1u8, 2, 0, 0b1000];
         p.extend_from_slice(&leaf(3, 1));
@@ -976,6 +1693,41 @@ mod tests {
         assert_eq!(e.run(&e.execute_ix(2, &transfer_keys(&e, dest))), Err(err(VaultError::BelowThreshold)));
     }
 
+    /// reviewer review 2026-11-20, finding 2: invariant 5 in ExecuteConfig. A seat filled anew at seat epoch u32::MAX
+    /// fails the whole execute rather than wrap; the config is unchanged.
+    #[test]
+    fn execute_config_refuses_to_wrap_a_seat_epoch() {
+        let mut e = Env::new();
+        e.create(2, 3, 0, &[system_program::id()]);
+        let mut p = vec![1u8, 3, 0, 0b1000];
+        p.extend_from_slice(&leaf(3, 0));
+        p.push(SCHEME_WOTS_K256_W16);
+        p.extend_from_slice(&0u32.to_le_bytes());
+        p.push(0);
+        p.push(1);
+        p.extend_from_slice(e.proposer.as_ref());
+        p.push(1);
+        p.extend_from_slice(system_program::id().as_ref());
+        e.propose(ix::PROPOSE_CONFIG, 1, &p).expect("propose config");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let (pp, b) = e.pdas(1);
+        let exec = Instruction::new_with_bytes(pid(), &[&[ix::EXECUTE_CONFIG][..], &1u64.to_le_bytes()].concat(), vec![
+            AccountMeta::new(e.config, false), AccountMeta::new(pp, false), AccountMeta::new(b, false), AccountMeta::new(e.proposer, false),
+        ]);
+        let mut c = e.get(&e.config);
+        wr_u32(c.data_as_mut_slice(), C_SLOT_EPOCH + 12, u32::MAX);
+        e.acc.insert(e.config, c);
+        let before = e.cfg();
+        assert_eq!(e.run(&exec), Err(InstructionError::ArithmeticOverflow));
+        assert_eq!(e.cfg(), before, "nothing moved");
+        let mut c = e.get(&e.config);
+        wr_u32(c.data_as_mut_slice(), C_SLOT_EPOCH + 12, u32::MAX - 1);
+        e.acc.insert(e.config, c);
+        e.run(&exec).expect("u32::MAX - 1 + 1");
+        assert_eq!(rd_u32(&e.cfg(), C_SLOT_EPOCH + 12), u32::MAX);
+    }
+
     #[test]
     fn config_change_rejects_dropping_the_margin() {
         let mut e = Env::new();
@@ -1011,7 +1763,8 @@ mod tests {
         e.propose(ix::PROPOSE_EXEC, 1, &transfer_payload(&e, dest, SOL)).unwrap();
         let ix = e.approve_ix(1, 0, master(0, 0));
         let (p, _) = e.pdas(1);
-        let r = e.m.process_instruction(&ix, &vec![(e.config, e.get(&e.config)), (p, e.get(&p))]);
+        let r = e.m.process_instruction(&ix, &to_accounts(&vec![(e.config, e.get(&e.config)), (p, e.get(&p))]));
+        trace_cu(&ix, &r);
         assert!(matches!(r.program_result, mollusk_svm::result::ProgramResult::Success));
         println!("approve CU: {}", r.compute_units_consumed);
         assert!(r.compute_units_consumed < 1_400_000);
@@ -1030,7 +1783,8 @@ mod tests {
             let ix = e.approve_ix(1, 0, master(0, 0));
             let (p, _) = e.pdas(1);
             let steps = wots::w16::verify_steps(&approve_message(&crate::ID, &e.config.to_bytes(), &e.vault.to_bytes(), e.get(&p).data(), 0, &leaf(0, 1))) as u64;
-            let r = e.m.process_instruction(&ix, &vec![(e.config, e.get(&e.config)), (p, e.get(&p))]);
+            let r = e.m.process_instruction(&ix, &to_accounts(&vec![(e.config, e.get(&e.config)), (p, e.get(&p))]));
+            trace_cu(&ix, &r);
             assert!(matches!(r.program_result, mollusk_svm::result::ProgramResult::Success));
             let cu = r.compute_units_consumed;
             seen.insert((steps, cu));
@@ -1045,7 +1799,7 @@ mod tests {
     // ---------------- audit pass 1 (2026-11-11) ----------------
 
     /// A proposer device is a plain ed25519 key. With "any higher nonce" one such key could propose u64::MAX, cancel,
-    /// and leave the vault with no nonce to use, for ever (fable S1). The nonce is the next number or nothing.
+    /// and leave the vault with no nonce to use, for ever (reviewer S1). The nonce is the next number or nothing.
     #[test]
     fn propose_takes_only_the_next_nonce() {
         let mut e = Env::new();
@@ -1067,7 +1821,7 @@ mod tests {
     }
 
     /// An upload nobody finishes held the vault's only slot until valid_until (up to 30 days) unless a listed device
-    /// cancelled it (grok G9). After UPLOAD_WINDOW anyone may clear it; a finished proposal is not affected.
+    /// cancelled it (reviewer G9). After UPLOAD_WINDOW anyone may clear it; a finished proposal is not affected.
     #[test]
     fn abandoned_upload_is_cleared_by_anyone_after_the_window() {
         let mut e = Env::new();
@@ -1090,7 +1844,7 @@ mod tests {
         assert_eq!(e.run(&e.cancel_ix(2, None)), Err(err(VaultError::NotProposer)));
     }
 
-    /// The last signed byte names the cluster (grok G14): a signature over the other cluster's message is not a signature here.
+    /// The last signed byte names the cluster (reviewer G14): a signature over the other cluster's message is not a signature here.
     #[test]
     fn approval_is_bound_to_the_cluster() {
         let mut e = Env::new();
@@ -1113,6 +1867,11 @@ mod tests {
     fn token_program() -> Pubkey {
         Pubkey::new_from_array(TOKEN_PROGRAM)
     }
+    fn vault_ata(vault: &Pubkey, mint: &Pubkey, program: &Pubkey) -> Pubkey {
+        let associated = solana_pubkey::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+        Pubkey::find_program_address(&[vault.as_ref(), program.as_ref(), mint.as_ref()], &associated).0
+    }
+
     fn intent_payload(in_mint: &Pubkey, out_mint: &Pubkey, in_prog: &[u8; 32], out_prog: &[u8; 32], amount_in: u64, min_out: u64, routers: &[Pubkey]) -> Vec<u8> {
         let mut p = vec![1u8];
         for k in [in_mint.as_ref(), out_mint.as_ref(), &in_prog[..], &out_prog[..]] {
@@ -1160,7 +1919,8 @@ mod tests {
             e.approve(1, 1).unwrap();
             let (p, b) = e.pdas(1);
             let (auth, _) = Pubkey::find_program_address(&[e.config.as_ref(), &1u64.to_le_bytes(), b"swap"], &pid());
-            let [vault_in, vault_out, escrow_in, escrow_out] = [(); 4].map(|_| Pubkey::new_unique());
+            let (vault_in, vault_out) = (vault_ata(&e.vault, &in_mint, &token_program()), vault_ata(&e.vault, &out_mint, &token_program()));
+            let [escrow_in, escrow_out] = [(); 2].map(|_| Pubkey::new_unique());
             e.acc.insert(in_mint, mint_account());
             e.acc.insert(out_mint, mint_account());
             e.acc.insert(vault_in, token_account(&in_mint, &e.vault, 5_000));
@@ -1222,6 +1982,26 @@ mod tests {
         assert_eq!(e.run(&auth.ix(600, &[])), Err(err(VaultError::InvalidPda)), "not the swap authority");
         assert_eq!(epochs(&e), vec![1, 1, 0], "a refused swap changes no key");
         assert_eq!(rd_u64(&e.cfg(), C_OPEN_NONCE), 1, "and the proposal stays open");
+    }
+
+    /// R13-OS-1: forged-owner accounts are rejected before token_amount/native_reserve can trust their bytes.
+    #[test]
+    fn r14_owner_swap_rejects_foreign_token_accounts_before_amount_reads() {
+        let mut e = Env::new();
+        let s = Swap::approved(&mut e);
+        for index in [VAULT_IN, 7, 8, 9] {
+            let key = s.fixed[index];
+            let original = e.get(&key);
+            for owner in [system_program::id(), Pubkey::new_unique()] {
+                let mut foreign = original.clone();
+                foreign.set_owner(owner);
+                e.acc.insert(key, foreign);
+                let before = e.acc.clone();
+                assert_eq!(e.run(&s.ix(600, &[])), Err(err(VaultError::BadIntent)), "account {index}");
+                assert_eq!(e.acc, before);
+            }
+            e.acc.insert(key, original);
+        }
     }
 
     // ---- swaps that move tokens: the real Token program runs inside the test machine ----
@@ -1297,6 +2077,75 @@ mod tests {
     }
 
     #[test]
+    fn public_swap_requires_standard_vault_token_accounts() {
+        for side in [6, 7] {
+            let mut e = Env::new();
+            let s = Swap::approved(&mut e);
+            let m = s.market(&mut e, 700);
+            let alternate = Pubkey::new_unique();
+            e.acc.insert(alternate, e.acc[&s.fixed[side]].clone());
+            let mut substituted = Swap { fixed: s.fixed };
+            substituted.fixed[side] = alternate;
+            assert_eq!(e.run(&substituted.trade(&m, false, 600, 400, 700, R_AUTH)),
+                Err(err(VaultError::BadIntent)), "nonstandard public side {side}");
+            assert_eq!(amount(&e, &s.fixed[6]), 5_000);
+            assert_eq!(amount(&e, &s.fixed[7]), 0);
+            assert_eq!(rd_u64(&e.cfg(), C_OPEN_NONCE), 1);
+            e.run(&s.trade(&m, false, 600, 400, 700, R_AUTH)).expect("standard accounts work");
+        }
+    }
+
+    #[test]
+    fn public_swap_v2_pins_each_public_side_and_token_program() {
+        // Only a public token side is substituted. Retired private flags never reach the account pin.
+        for flags in [0, IN_NATIVE, OUT_NATIVE] {
+            for side in [6, 7] {
+                if (side == 6 && flags & IN_NATIVE != 0)
+                    || (side == 7 && flags & OUT_NATIVE != 0) { continue; }
+                let mut e = Env::new();
+                let s = V2::setup(&mut e, flags);
+                let payload = s.payload(&e);
+                s.approve(&mut e, &payload);
+                let mut trade = s.trade(&e, 1_000, 700);
+                let original = trade.accounts[side].pubkey;
+                let alternate = Pubkey::new_unique();
+                e.acc.insert(alternate, e.acc[&original].clone());
+                trade.accounts[side].pubkey = alternate;
+                assert_eq!(e.run(&trade), Err(err(VaultError::BadIntent)), "flags {flags}, side {side}");
+                assert_eq!(rd_u64(&e.cfg(), C_OPEN_NONCE), 1);
+                e.run(&s.trade(&e, 1_000, 700)).expect("canonical public side works");
+            }
+        }
+        for (flags, expect) in [(IN_PRIVATE, VaultError::PrivateInRetired), (OUT_PRIVATE, VaultError::PrivateOutRetired), (IN_PRIVATE | OUT_PRIVATE, VaultError::PrivateInRetired)] {
+            let mut e = Env::new();
+            let s = V2::setup(&mut e, flags);
+            assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &s.payload(&e)), Err(err(expect)), "flags {flags}");
+        }
+        let classic = mint_account().data().to_vec();
+        let plain = mint_2022_data(&[]);
+        for (ip, op) in [(token_program(), t22()), (t22(), token_program()), (t22(), t22())] {
+            for side in [6, 7] {
+                for wrong_program_seed in [false, true] {
+                    let mut e = Env::new();
+                    let f = approved_2022(&mut e,
+                        (if ip == t22() { &plain } else { &classic }, ip),
+                        (if op == t22() { &plain } else { &classic }, op));
+                    let mut bad = f;
+                    let other_program = if f[side + 6] == t22() { token_program() } else { t22() };
+                    bad[side] = if wrong_program_seed { vault_ata(&e.vault, &f[side + 4], &other_program) }
+                        else { Pubkey::new_unique() };
+                    e.acc.insert(bad[side], e.acc[&f[side]].clone());
+                    assert_eq!(e.run(&execute_v2_ix(&bad, &[], &[])), Err(err(VaultError::BadIntent)),
+                        "side {side}, wrong program seed {wrong_program_seed}");
+                    assert_eq!(amount(&e, &f[6]), 5_000);
+                    assert_eq!(amount(&e, &f[7]), 0);
+                    assert_eq!(rd_u64(&e.cfg(), C_OPEN_NONCE), 1);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn swap_moves_only_the_approved_amount_and_everything_comes_back() {
         let mut e = Env::new();
         let s = Swap::approved(&mut e);
@@ -1335,7 +2184,7 @@ mod tests {
         assert_eq!(e.run(&ix), Err(err(VaultError::NotAllowlisted)), "the System program is not one of this intent's routers");
     }
 
-    /// Fable S4. The market's owner signs the outer transaction (as a relay or fee payer does) but has given the swap
+    /// reviewer S4. The market's owner signs the outer transaction (as a relay or fee payer does) but has given the swap
     /// authority no allowance. A route step that needs the owner's signature must fail: no outer signature reaches
     /// the route. Before the fix this swap went through, so any route could spend from whoever paid the fee.
     #[test]
@@ -1347,7 +2196,7 @@ mod tests {
         assert_eq!(amount(&e, &m.pool_out), 10_000);
     }
 
-    /// Fable S2, grok cancel-Z; owner's decision 1. A cancel that lands before a member's approval leaves that
+    /// reviewer S2, reviewer cancel-Z; owner's decision 1. A cancel that lands before a member's approval leaves that
     /// member's signature public and never counted. Anyone can show it to the program, and the seat moves to the
     /// next key the member named in it, so the program never takes a second message under that one-time key.
     #[test]
@@ -1559,7 +2408,7 @@ mod tests {
         e.run(&in_time).expect("the opening lands at the last moment the retire rule protects");
     }
 
-    /// Gemini, review round 3: a stolen listed device watches for the member's opening and, in front of it, cancels
+    /// reviewer, review round 3: a stolen listed device watches for the member's opening and, in front of it, cancels
     /// its own proposal (once that is 120 s old) and opens another, so the vault's next number moves. A signature that
     /// named the number was then good for nothing, and the thief retired it: one key lost per try, the lost-devices
     /// path shut. Now the opening names no number: the thief cannot retire it, cannot cancel the proposal it has just
@@ -1794,49 +2643,6 @@ mod tests {
         assert_eq!([0, 1, 2, 3, 4].map(|i| rd_u32(&c, C_SLOT_EPOCH + 4 * i)), [0, 1, 1, 1, 1], "four seats moved on, the real opening's did not");
     }
 
-    /// Only the device a vault's id was made for creates that vault (review rounds 2 to 7: whoever knew the id could
-    /// create the account first, with settings and seat keys of their own, and the members' own create failed).
-    #[test]
-    fn a_vault_is_created_only_by_the_device_its_id_was_made_for() {
-        let mut e = Env::new();
-        let data = e.create_data(2, 3, 0, &[system_program::id()], [0u8; 32]);
-        // Someone who knows the id and every byte of the members' create, paying from a device of their own.
-        let stranger = funded(&mut e);
-        let mut theirs = e.create_ix(data.clone());
-        theirs.accounts[0] = AccountMeta::new(stranger, true);
-        assert_eq!(e.run(&theirs), Err(err(VaultError::NotCreator)));
-        // With settings of their own it is no different, nor with a salt of their own for the same id.
-        let mut other_settings = data.clone();
-        other_settings[1 + 36..1 + 40].copy_from_slice(&600u32.to_le_bytes());
-        let mut theirs = e.create_ix(other_settings);
-        theirs.accounts[0] = AccountMeta::new(stranger, true);
-        assert_eq!(e.run(&theirs), Err(err(VaultError::NotCreator)));
-        let mut other_salt = data.clone();
-        let n = other_salt.len();
-        other_salt[n - 1] ^= 1;
-        assert_eq!(e.run(&e.create_ix(other_salt.clone())), Err(err(VaultError::NotCreator)), "the right device, another salt");
-        let mut theirs = e.create_ix(other_salt);
-        theirs.accounts[0] = AccountMeta::new(stranger, true);
-        assert_eq!(e.run(&theirs), Err(err(VaultError::NotCreator)));
-        // An id of the stranger's own making is the stranger's own vault, at another address.
-        let mut own = data.clone();
-        own[1..33].copy_from_slice(&vault_id(&stranger, &SALT));
-        let mut theirs = e.create_ix(own.clone());
-        theirs.accounts[0] = AccountMeta::new(stranger, true);
-        assert_eq!(e.run(&theirs), Err(err(VaultError::InvalidPda)), "not at the members' address");
-        let (their_config, _) = Pubkey::find_program_address(&[&vault_id(&stranger, &SALT)], &pid());
-        theirs.accounts[1] = AccountMeta::new(their_config, false);
-        e.run(&theirs).expect("their own vault");
-        assert!(e.get(&e.config).data().is_empty(), "the members' address is untouched");
-        // A create without the salt (the form before this rule) is refused as malformed; the device must sign.
-        assert_eq!(e.run(&e.create_ix(data[..data.len() - 32].to_vec())), Err(err(VaultError::MalformedData)));
-        let mut unsigned = e.create_ix(data.clone());
-        unsigned.accounts[0] = AccountMeta::new(e.proposer, false);
-        assert_eq!(e.run(&unsigned), Err(err(VaultError::MissingSignature)));
-        e.run(&e.create_ix(data)).expect("the device the id was made for creates the vault");
-        assert_eq!(e.cfg()[C_TYPE], TYPE_CONFIG);
-    }
-
     /// A signature in the shape of an approval that carries the open proposal's number and is not its approval (a
     /// device signed other terms under that number: no honest path of this program's leads there since an opening
     /// names no number, but the key has signed and must go). Shown the open proposal, the program tells it apart.
@@ -1896,7 +2702,8 @@ mod tests {
                 e.approve_ix(1, 0, master(0, 0))
             };
             let keys = if by_member { vec![e.proposer, e.config, pp, b, system_program::id()] } else { vec![e.config, pp] };
-            let r = e.m.process_instruction(&ix, &keys.iter().map(|k| (*k, e.get(k))).collect::<Vec<_>>()); // not stored
+            let r = e.m.process_instruction(&ix, &to_accounts(&keys.iter().map(|k| (*k, e.get(k))).collect::<Vec<_>>())); // not stored
+            trace_cu(&ix, &r);
             assert!(matches!(r.program_result, mollusk_svm::result::ProgramResult::Success));
             (r.compute_units_consumed, ix.data.len())
         };
@@ -1911,7 +2718,8 @@ mod tests {
         e.create(2, 3, 0, &[system_program::id()]);
         let msg = approve_message(&crate::ID, &e.config.to_bytes(), &e.vault.to_bytes(), &{ let mut p = [0u8; PROPOSAL_SPACE]; wr_u64(&mut p, P_NONCE, 9); p }, 0, &leaf(0, 1));
         let ix = e.retire_ix(0, &wots::w16::sign(&master(0, 0), &msg), &msg);
-        let r = e.m.process_instruction(&ix, &vec![(e.config, e.get(&e.config))]);
+        let r = e.m.process_instruction(&ix, &to_accounts(&vec![(e.config, e.get(&e.config))]));
+        trace_cu(&ix, &r);
         assert!(matches!(r.program_result, mollusk_svm::result::ProgramResult::Success), "a signature for a proposal that never reached the chain");
         println!("retire CU: {} at {} steps ({} B of instruction data)", r.compute_units_consumed, wots::w16::verify_steps(&msg), ix.data.len());
         assert!(r.compute_units_consumed < 300_000);
@@ -2188,7 +2996,7 @@ mod tests {
     // ---------------- swap intents version 2 (launch-plan/SWAP-V2.md): native SOL and private sides ----------------
 
     use crate::intent::{IN_NATIVE, IN_PRIVATE, OUT_NATIVE, OUT_PRIVATE};
-    const RESERVE: u64 = 2_039_280; // rent of a 165-byte token account
+    const RESERVE: u64 = rent_floor(165); // rent of a 165-byte token account
     const T_SIG: u8 = 1; // template flags (SWAP-V2.md): 1 signer, 2 writable
     const T_W: u8 = 2;
 
@@ -2277,12 +3085,17 @@ mod tests {
     }
     impl V2 {
         fn setup(e: &mut Env, flags: u8) -> V2 {
+            Self::setup_on(e, flags, |e, _, _| e.create(2, 3, 0, &[system_program::id(), token_program(), pool_id()]))
+        }
+        /// As `setup`, with the vault created by `create` once the mints are known (the v5 tests make it a v5 vault
+        /// whose agent scope names them).
+        fn setup_on(e: &mut Env, flags: u8, create: impl FnOnce(&mut Env, &Pubkey, &Pubkey)) -> V2 {
             e.add_token();
             e.add_pool();
-            e.create(2, 3, 0, &[system_program::id(), token_program(), pool_id()]);
             let (inn, outn) = (flags & IN_NATIVE != 0, flags & OUT_NATIVE != 0);
             let in_mint = if inn { native_mint() } else { Pubkey::new_unique() };
             let out_mint = if outn { native_mint() } else { Pubkey::new_unique() };
+            create(e, &in_mint, &out_mint);
             e.acc.insert(in_mint, mint_account());
             e.acc.insert(out_mint, mint_account());
             let (auth, _) = Pubkey::find_program_address(&[e.config.as_ref(), &1u64.to_le_bytes(), b"swap"], &pid());
@@ -2290,8 +3103,8 @@ mod tests {
             let u = || Pubkey::new_unique();
             let s = V2 {
                 flags, in_mint, out_mint, auth,
-                vault_in: if inn { e.vault } else { u() },
-                vault_out: if outn { e.vault } else { u() },
+                vault_in: if inn { e.vault } else { vault_ata(&e.vault, &in_mint, &token_program()) },
+                vault_out: if outn { e.vault } else { vault_ata(&e.vault, &out_mint, &token_program()) },
                 escrow_in: u(), escrow_out: u(),
                 m: Market { owner: u(), pool_in: u(), pool_out: u() },
                 rings_sol: u(), rings_tok_in: u(), rings_tok_out: u(), pool_auth, record: u(),
@@ -2324,20 +3137,20 @@ mod tests {
         fn has(&self, f: u8) -> bool {
             self.flags & f != 0
         }
-        /// The pre block: one stand-in unshield of the amount the executor fills in, to the vault's input account.
+        /// The pre block: one pinned withdrawal with a stand-in proof supplied by the executor, to the vault's input account.
         /// Returns (exec payload v2, keys for execute).
         fn pre(&self, e: &Env) -> (Vec<u8>, Vec<(Pubkey, bool)>) {
             if !self.has(IN_PRIVATE) {
                 return (vec![], vec![]);
             }
-            let data = vec![0xf0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let (data, ranges) = rings_call(1, 1);
             let (keys, ixs) = if self.has(IN_NATIVE) {
                 (vec![(e.vault, 3), (self.rings_sol, 1), (pool_id(), 0)], vec![(2u8, vec![0u8, 1, 0], data)])
             } else {
                 (vec![(e.vault, 3), (self.rings_tok_in, 1), (self.vault_in, 1), (pool_id(), 0), (token_program(), 0), (self.pool_auth, 0)],
                  vec![(3u8, vec![0u8, 1, 2, 4, 5], data)])
             };
-            let p = exec_payload_v2(&keys, &ixs, &[(0, 1, 8)], b"sealed plan");
+            let p = exec_payload_v2(&keys, &ixs, &ranges, b"sealed plan");
             (p, keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect())
         }
         fn tm_keys(&self, e: &Env) -> Vec<(Pubkey, u8)> {
@@ -2347,7 +3160,8 @@ mod tests {
             if self.has(OUT_NATIVE) {
                 vec![(e.vault, T_SIG | T_W), (self.record, T_W), (self.rings_sol, T_W), (system_program::id(), 0), (pool_id(), 0)]
             } else {
-                vec![(e.vault, T_SIG), (self.record, T_W), (self.vault_out, T_W), (self.rings_tok_out, T_W), (token_program(), 0), (pool_id(), 0)]
+                // the vault writable, as the Rings SDK names its depositor (audit r12: the fixture had it read-only)
+                vec![(e.vault, T_SIG | T_W), (self.record, T_W), (self.vault_out, T_W), (self.rings_tok_out, T_W), (token_program(), 0), (pool_id(), 0)]
             }
         }
         fn dep(&self, e: &Env) -> Vec<u8> {
@@ -2398,7 +3212,7 @@ mod tests {
         }
         /// The usual execute: unshield `unshield` (if IN_PRIVATE), sell 400, the market pays `pays`.
         fn trade(&self, e: &Env, unshield: u64, pays: u64) -> Instruction {
-            let fill = if self.has(IN_PRIVATE) { unshield.to_le_bytes().to_vec() } else { vec![] };
+            let fill = if self.has(IN_PRIVATE) { unshield_fill(unshield) } else { vec![] };
             self.ix_with(e, 600, &fill, &self.pre(e).1, &self.tm_keys(e), 400, pays)
         }
         /// The vault's public balance of the input / output.
@@ -2408,71 +3222,123 @@ mod tests {
         fn pub_out(&self, e: &Env) -> u64 {
             if self.has(OUT_NATIVE) { e.lamports(&e.vault) } else { amount(e, &self.vault_out) }
         }
-        fn recorded(&self, e: &Env) -> (u64, Pubkey, u8) {
-            let r = e.get(&self.record).data().to_vec();
-            (rd_u64(&r, 0), Pubkey::new_from_array(*key_at(&r, 8)), r[40])
-        }
     }
 
-    /// Every flag combination (12; native on both sides is refused, the mints differ) moves exactly what it should.
+    /// Audit r2 (reviewer): the executor's route never lists a token account the vault owns (besides the swap's own escrow
+    /// path) or a stake account it controls.
+    #[test]
+    fn swap_route_refuses_another_vault_holding() {
+        let mut e = Env::new();
+        let s = V2::setup(&mut e, 0);
+        let other = Pubkey::new_unique();
+        e.acc.insert(other, token_account(&s.in_mint, &e.vault, 700));
+        let payload = intent_v2(s.flags, &s.in_mint, &s.out_mint, 1_000, 600, &[], &s.dep(&e));
+        s.approve(&mut e, &payload);
+        let mut trade = s.ix_with(&e, 600, &[], &[], &[], 400, 700);
+        trade.accounts.push(AccountMeta::new(other, false));
+        assert_eq!(e.run(&trade), Err(err(VaultError::ForbiddenKey)));
+        let mut ok = s.ix_with(&e, 600, &[], &[], &[], 400, 700);
+        ok.accounts.push(AccountMeta::new(Pubkey::new_unique(), false));
+        e.acc.insert(ok.accounts.last().unwrap().pubkey, AccountSharedData::new(0, 0, &system_program::id()));
+        e.run(&ok).expect("an unrelated extra route account is fine");
+    }
+
+    /// V7 B1b (reviewer B1 LOW, pre-existing): a swap route never lists the upgradeable loader id, V6's own ProgramData
+    /// or any other ProgramData or Buffer (the EXEC loader policy). Each case is refused (32) before any CPI; then
+    /// the same swap with a loader-owned executable Program account in its route (any upgradeable router's id) runs.
+    /// Each case is the only one that one rule catches: the loader id is executable and native-loader owned (only
+    /// the id rule); a system account at V6's ProgramData address (only the OWN_PROGRAM_DATA rule); another
+    /// ProgramData and a Buffer (only the loader-owned rule).
+    fn swap_route_refuses_loader_accounts(e: &mut Env, trade: impl Fn(&Env) -> Instruction) {
+        let lk = mollusk_svm::program::loader_keys::LOADER_V3;
+        assert_eq!(lk.to_bytes(), BPF_LOADER_UPGRADEABLE);
+        let (_, la) = mollusk_svm::program::create_keyed_account_for_builtin_program(&lk, "solana_bpf_loader_upgradeable_program");
+        let loader_owned = |d: Vec<u8>| {
+            let mut a = AccountSharedData::new(SOL, d.len(), &lk);
+            a.data_as_mut_slice().copy_from_slice(&d);
+            a
+        };
+        // ProgramData (tag 3, slot, Some(authority), program bytes) and Buffer (tag 1, Some(authority), program bytes).
+        let programdata = || loader_owned([&[3u8, 0, 0, 0][..], &7u64.to_le_bytes(), &[1], Pubkey::new_unique().as_ref(), &[0u8; 64]].concat());
+        let buffer = loader_owned([&[1u8, 0, 0, 0][..], &[1], Pubkey::new_unique().as_ref(), &[0u8; 64]].concat());
+        let own_pd = Pubkey::new_from_array(OWN_PROGRAM_DATA);
+        let other_pd = Pubkey::find_program_address(&[Pubkey::new_unique().as_ref()], &lk).0;
+        let cases: [(&str, Pubkey, AccountSharedData, bool); 5] = [
+            ("the upgradeable loader id", lk, AccountSharedData::from(la), false),
+            ("V6's own ProgramData", own_pd, programdata(), true),
+            ("V6's own ProgramData address, whatever it holds", own_pd, AccountSharedData::new(SOL, 0, &system_program::id()), true),
+            ("another program's ProgramData", other_pd, programdata(), true),
+            ("a Buffer", Pubkey::new_unique(), buffer, true),
+        ];
+        for (what, k, a, writable) in cases {
+            e.acc.insert(k, a);
+            let mut ix = trade(e);
+            ix.accounts.push(if writable { AccountMeta::new(k, false) } else { AccountMeta::new_readonly(k, false) });
+            assert_eq!(e.run(&ix), Err(err(VaultError::LoaderDenied)), "{what} in the route");
+        }
+        let program = Pubkey::new_unique();
+        e.acc.insert(program, AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&program)));
+        let mut ok = trade(e);
+        ok.accounts.push(AccountMeta::new_readonly(program, false));
+        e.run(&ok).expect("a loader-owned executable Program account in the route is fine");
+        println!("B1b swap with the Program account control, tag {}: {} CU", ok.data[0], e.cu);
+    }
+
+    #[test]
+    fn v7_b1b_swap_route_refuses_loader_accounts_layout4() {
+        let mut e = Env::new();
+        let s = V2::setup(&mut e, 0);
+        let payload = intent_v2(s.flags, &s.in_mint, &s.out_mint, 1_000, 600, &[], &s.dep(&e));
+        s.approve(&mut e, &payload);
+        swap_route_refuses_loader_accounts(&mut e, |e| s.ix_with(e, 600, &[], &[], &[], 400, 700));
+        assert_eq!((s.pub_in(&e), s.pub_out(&e)), (4_600, 700), "the control swap ran");
+    }
+
+    /// Native flag combinations move the public amounts. A retired private bit is rejected at propose.
     #[test]
     fn swap_v2_every_flag_combination_moves_exactly_what_it_should() {
-        let mut combos = vec![];
-        for inn in [0, IN_NATIVE] {
-            for outn in [0, OUT_NATIVE] {
-                for inp in [0, IN_PRIVATE] {
-                    for outp in [0, OUT_PRIVATE] {
-                        if inn == 0 || outn == 0 {
-                            combos.push(inn | outn | inp | outp);
-                        }
+        let mut live = vec![];
+        let mut dead = vec![];
+        for inn in [0u8, IN_NATIVE] {
+            for outn in [0u8, OUT_NATIVE] {
+                for inp in [0u8, IN_PRIVATE] {
+                    for outp in [0u8, OUT_PRIVATE] {
+                        if inn != 0 && outn != 0 { continue; }
+                        let flags = inn | outn | inp | outp;
+                        if inp != 0 || outp != 0 { dead.push(flags); } else { live.push(flags); }
                     }
                 }
             }
         }
-        assert_eq!(combos.len(), 12);
-        for flags in combos {
+        assert_eq!((live.len(), dead.len()), (3, 9));
+        for flags in dead {
+            let mut e = Env::new();
+            let s = V2::setup(&mut e, flags);
+            let expect = if flags & IN_PRIVATE != 0 { VaultError::PrivateInRetired } else { VaultError::PrivateOutRetired };
+            assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &s.payload(&e)), Err(err(expect)), "flags {flags:#06b}");
+        }
+        for flags in live {
             let mut e = Env::new();
             let s = V2::setup(&mut e, flags);
             let payload = s.payload(&e);
             s.approve(&mut e, &payload);
             let (p, b) = e.pdas(1);
-            let (inn, outn, inp, outp) = (s.has(IN_NATIVE), s.has(OUT_NATIVE), s.has(IN_PRIVATE), s.has(OUT_PRIVATE));
+            let (inn, outn) = (s.has(IN_NATIVE), s.has(OUT_NATIVE));
             let refund = |e: &Env, k: &Pubkey, native: bool| if native { RESERVE } else { e.lamports(k) };
             let rent_back = e.lamports(&p) + e.lamports(&b) + refund(&e, &s.escrow_in, inn) + refund(&e, &s.escrow_out, outn);
-            let (prop0, vault0, in0, out0, sol0, tin0) = (e.lamports(&e.proposer), e.lamports(&e.vault), s.pub_in(&e), s.pub_out(&e), e.lamports(&s.rings_sol), amount(&e, &s.rings_tok_in));
-            // The route sells 400 of the approved 1,000; the market pays 700 (members' minimum 600). IN_PRIVATE: the
-            // executor's fill makes the unshield 1,000.
-            e.run(&s.trade(&e, 1_000, 700)).unwrap_or_else(|x| panic!("flags {flags:#06b}: {x:?}"));
-            println!("ExecuteIntent v2 flags {flags:#06b}: {} CU, {} accounts", e.cu, s.trade(&e, 1_000, 700).accounts.len());
+            let (prop0, vault0, in0, out0) = (e.lamports(&e.proposer), e.lamports(&e.vault), s.pub_in(&e), s.pub_out(&e));
+            // The route sells 400 of the approved 1,000; the market pays 700 (members' minimum 600).
+            e.run(&s.trade(&e, 0, 700)).unwrap_or_else(|x| panic!("flags {flags:#06b}: {x:?}"));
+            println!("ExecuteIntent v2 flags {flags:#06b}: {} CU, {} accounts", e.cu, s.trade(&e, 0, 700).accounts.len());
             assert!(e.cu < 1_400_000);
-            let x = if inp { 1_000 } else { 0 };
-            // Input side: 400 sold; with IN_PRIVATE the 1,000 unshielded came in first and the unspent 600 stayed.
             if inn {
-                assert_eq!(e.lamports(&e.vault), vault0 + x - 400, "flags {flags:#06b}: the vault's SOL");
+                assert_eq!(e.lamports(&e.vault), vault0 - 400, "flags {flags:#06b}: the vault's SOL");
             } else {
-                assert_eq!(s.pub_in(&e), in0 + x - 400, "flags {flags:#06b}: the vault's input tokens");
+                assert_eq!(s.pub_in(&e), in0 - 400, "flags {flags:#06b}: the vault's input tokens");
             }
-            // Output side: public → all 700 in the vault; private → none public, exactly 700 deposited for the vault.
-            if outp {
-                assert_eq!(s.pub_out(&e), out0, "flags {flags:#06b}: nothing of the output stays public");
-                assert_eq!(s.recorded(&e), (700, e.vault, 1), "flags {flags:#06b}: one deposit of the whole output, tagged for the vault");
-                if outn {
-                    assert_eq!(e.lamports(&s.rings_sol), sol0 + 700);
-                } else {
-                    assert_eq!(amount(&e, &s.rings_tok_out), 700);
-                }
-            } else {
-                assert_eq!(s.pub_out(&e), out0 + 700, "flags {flags:#06b}: the whole output is public in the vault");
-                assert_eq!(s.recorded(&e).2, 0);
-            }
+            assert_eq!(s.pub_out(&e), out0 + 700, "flags {flags:#06b}: the whole output is public in the vault");
             if !inn && !outn {
                 assert_eq!(e.lamports(&e.vault), vault0, "flags {flags:#06b}: the vault's SOL is untouched");
-            }
-            if inp && inn {
-                assert_eq!(e.lamports(&s.rings_sol), sol0 - 1_000);
-            }
-            if inp && !inn {
-                assert_eq!(amount(&e, &s.rings_tok_in), tin0 - 1_000);
             }
             assert_eq!((amount(&e, &s.m.pool_in), amount(&e, &s.m.pool_out)), (400, 9_300));
             assert_eq!((e.lamports(&s.escrow_in), e.lamports(&s.escrow_out), e.lamports(&p), e.lamports(&b)), (0, 0, 0, 0), "escrows, proposal and buffer closed");
@@ -2481,83 +3347,6 @@ mod tests {
             assert_eq!(e.get(&e.vault).data().len(), 0);
             assert_eq!(rd_u64(&e.cfg(), C_OPEN_NONCE), 0);
         }
-    }
-
-    /// The deposit is the WHOLE output the escrow held, not the minimum and not the route's own payment alone.
-    #[test]
-    fn swap_v2_private_out_deposits_everything_the_escrow_held() {
-        for flags in [OUT_PRIVATE, OUT_PRIVATE | OUT_NATIVE] {
-            let mut e = Env::new();
-            let s = V2::setup(&mut e, flags);
-            // 5 of the output already sat in the escrow (someone's gift); it is the vault's now and goes private too.
-            let pre = if s.has(OUT_NATIVE) { native_account(&s.auth, 5) } else { token_account(&s.out_mint, &s.auth, 5) };
-            e.acc.insert(s.escrow_out, pre);
-            let payload = s.payload(&e);
-            s.approve(&mut e, &payload);
-            let out0 = s.pub_out(&e);
-            e.run(&s.trade(&e, 0, 650)).expect("swap");
-            assert_eq!(s.recorded(&e).0, 655, "flags {flags:#06b}");
-            assert_eq!(s.pub_out(&e), out0);
-        }
-    }
-
-    /// The members' minimum still reverts everything, the pre block's unshield and the deposit included.
-    #[test]
-    fn swap_v2_min_out_reverts_everything_including_the_unshield() {
-        for flags in [IN_PRIVATE | OUT_PRIVATE, IN_PRIVATE | IN_NATIVE | OUT_PRIVATE, IN_PRIVATE | OUT_PRIVATE | OUT_NATIVE] {
-            let mut e = Env::new();
-            let s = V2::setup(&mut e, flags);
-            let payload = s.payload(&e);
-            s.approve(&mut e, &payload);
-            let snap = |e: &Env| (e.lamports(&e.vault), s.pub_in(e), s.pub_out(e), e.lamports(&s.rings_sol), amount(e, &s.rings_tok_in), s.recorded(e), rd_u64(&e.cfg(), C_OPEN_NONCE));
-            let before = snap(&e);
-            assert_eq!(e.run(&s.trade(&e, 1_000, 599)), Err(err(VaultError::SlippageExceeded)), "flags {flags:#06b}");
-            assert_eq!(snap(&e), before, "flags {flags:#06b}: nothing moved, the proposal is still open");
-            assert_eq!(before.6, 1);
-            e.run(&s.trade(&e, 1_000, 600)).expect("exactly the minimum");
-            assert_eq!(s.recorded(&e).0, 600);
-        }
-    }
-
-    #[test]
-    fn swap_v2_execute_refuses_wrong_fills_and_accounts() {
-        let mut e = Env::new();
-        let s = V2::setup(&mut e, IN_PRIVATE | OUT_PRIVATE);
-        let payload = s.payload(&e);
-        s.approve(&mut e, &payload);
-        let (pre_keys, tm) = (s.pre(&e).1, s.tm_keys(&e));
-        let fill = 1_000u64.to_le_bytes();
-        assert_eq!(e.run(&s.ix_with(&e, 600, &fill[..7], &pre_keys, &tm, 400, 700)), Err(err(VaultError::MalformedData)), "fill shorter than the open range");
-        assert_eq!(e.run(&s.ix_with(&e, 600, &[0; 8], &pre_keys, &tm, 400, 700)), Err(InstructionError::Custom(7008)), "unfilled: the pool refuses");
-        let mut wrong_pre = pre_keys.clone();
-        wrong_pre[1].0 = Pubkey::new_unique();
-        assert_eq!(e.run(&s.ix_with(&e, 600, &fill, &wrong_pre, &tm, 400, 700)), Err(err(VaultError::KeyMismatch)), "pre keys are exactly the committed ones");
-        let mut ro_pre = pre_keys.clone();
-        ro_pre[1].1 = false;
-        assert_eq!(e.run(&s.ix_with(&e, 600, &fill, &ro_pre, &tm, 400, 700)), Err(err(VaultError::WritableMismatch)));
-        let mut wrong_tm = tm.clone();
-        wrong_tm[3].0 = Pubkey::new_unique();
-        assert_eq!(e.run(&s.ix_with(&e, 600, &fill, &pre_keys, &wrong_tm, 400, 700)), Err(err(VaultError::KeyMismatch)), "template keys are exactly the committed ones");
-        // More unshielded than the swap may sell: the rest would stay public.
-        assert_eq!(e.run(&s.ix_with(&e, 600, &1_001u64.to_le_bytes(), &pre_keys, &tm, 400, 700)), Err(err(VaultError::PublicResidual)));
-        e.run(&s.ix_with(&e, 600, &fill, &pre_keys, &tm, 400, 700)).expect("the good execute");
-
-        // An intent without IN_PRIVATE takes no fill bytes.
-        let mut e = Env::new();
-        let s = V2::setup(&mut e, OUT_PRIVATE);
-        let payload = s.payload(&e);
-        s.approve(&mut e, &payload);
-        assert_eq!(e.run(&s.ix_with(&e, 600, &[1], &[], &s.tm_keys(&e), 400, 700)), Err(err(VaultError::MalformedData)));
-        // A template whose deposit pulls from another of the vault's accounts leaves the output public: refused.
-        let mut e = Env::new();
-        let s = V2::setup(&mut e, OUT_PRIVATE);
-        let other = Pubkey::new_unique();
-        e.acc.insert(other, token_account(&s.out_mint, &e.vault, 5_000));
-        let mut tm = s.tm_keys(&e);
-        tm[2].0 = other;
-        let payload = intent_v2(s.flags, &s.in_mint, &s.out_mint, 1_000, 600, &[], &template(&tm, &deposit_data(false, &e.vault)));
-        s.approve(&mut e, &payload);
-        assert_eq!(e.run(&s.ix_with(&e, 600, &[], &[], &tm, 400, 700)), Err(err(VaultError::PublicResidual)));
     }
 
     #[test]
@@ -2579,79 +3368,70 @@ mod tests {
         e.run(&s.trade(&e, 0, 700)).expect("swap");
     }
 
+    /// Retired flag bits are rejected before length and before an unknown bit. Native flag mistakes stay BadIntent.
     #[test]
-    fn swap_v2_finalize_refuses_bad_templates_pre_blocks_and_flags() {
-        let mut e = Env::new();
-        let s = V2::setup(&mut e, IN_PRIVATE | OUT_PRIVATE);
-        let (pre, _) = s.pre(&e);
-        let tm = s.tm_keys(&e);
-        let dd = deposit_data(false, &e.vault);
-        let vault = e.vault;
-        let go = |e: &mut Env, flags: u8, pre: &[u8], dep: &[u8]| e.propose(ix::PROPOSE_INTENT, 1, &intent_v2(flags, &s.in_mint, &s.out_mint, 1_000, 600, pre, dep));
-        let f = s.flags;
-        let bad = Err(err(VaultError::BadIntent));
-        // Template: the deposit can only go to this vault (view tag), only the vault signs, the exact layout.
-        assert_eq!(go(&mut e, f, &pre, &template(&tm, &deposit_data(false, &Pubkey::new_unique()))), bad, "a foreign view tag");
-        let mut extra = tm.clone();
-        extra[1].1 = T_SIG | T_W;
-        assert_eq!(go(&mut e, f, &pre, &template(&extra, &dd)), Err(err(VaultError::ForbiddenSigner)), "an extra signer");
-        let mut cfgkey = tm.clone();
-        cfgkey[1].0 = e.config;
-        assert_eq!(go(&mut e, f, &pre, &template(&cfgkey, &dd)), Err(err(VaultError::ForbiddenKey)), "the config never reaches a CPI");
-        let mut flag4 = tm.clone();
-        flag4[1].1 = 4;
-        assert_eq!(go(&mut e, f, &pre, &template(&flag4, &dd)), bad, "unknown template flag");
-        assert_eq!(go(&mut e, f, &pre, &template(&tm, &deposit_data(true, &vault))), bad, "SOL layout for a token output");
-        for (at, v, what) in [(0usize, 0x0eu8, "not a deposit"), (1, 2, "two assets"), (4, 2, "two deposits"), (5, 1, "asset index"), (78, 1, "a memo"), (70, 1, "an amount chosen at approval")] {
-            let mut d = dd.clone();
-            d[at] = v;
-            assert_eq!(go(&mut e, f, &pre, &template(&tm, &d)), bad, "{what}");
-        }
-        assert_eq!(go(&mut e, f, &pre, &template(&tm, &dd[..78])), bad, "short");
-        // Pre block: the same rules as any exec payload, version 2 only.
-        let stranger = Pubkey::new_unique();
-        let not_allowed = exec_payload_v2(&[(e.vault, 3), (s.vault_in, 1), (stranger, 0)], &[(2, vec![0, 1], vec![1])], &[], &[]);
-        assert_eq!(go(&mut e, f, &not_allowed, &template(&tm, &dd)), Err(err(VaultError::NotAllowlisted)), "pre calls a program that is not allowed");
-        let foreign_signer = exec_payload_v2(&[(e.vault, 1), (s.vault_in, 3), (pool_id(), 0)], &[(2, vec![0, 1], vec![1])], &[], &[]);
-        assert_eq!(go(&mut e, f, &foreign_signer, &template(&tm, &dd)), Err(err(VaultError::ForbiddenSigner)));
-        let fill_on_system = exec_payload_v2(&[(e.vault, 3), (s.vault_in, 1), (system_program::id(), 0)], &[(2, vec![0, 1], sol_transfer(0))], &[(0, 4, 8)], &[]);
-        assert_eq!(go(&mut e, f, &fill_on_system, &template(&tm, &dd)), Err(err(VaultError::FillDenied)), "open bytes only in a Rings call");
-        let mut v1 = pre.clone();
-        v1[0] = 1;
-        assert_eq!(go(&mut e, f, &v1, &template(&tm, &dd)), bad, "pre is an exec payload version 2");
-        // Flags and framing.
-        assert_eq!(go(&mut e, f, &[], &template(&tm, &dd)), bad, "IN_PRIVATE without a pre block");
-        assert_eq!(go(&mut e, OUT_PRIVATE, &pre, &template(&tm, &dd)), Err(err(VaultError::TrailingBytes)), "a pre block without IN_PRIVATE");
-        assert_eq!(go(&mut e, f | 16, &pre, &template(&tm, &dd)), bad, "unknown flag");
-        let mut trailing = intent_v2(f, &s.in_mint, &s.out_mint, 1_000, 600, &pre, &template(&tm, &dd));
-        trailing.push(0);
-        assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &trailing), Err(err(VaultError::TrailingBytes)));
-        for flag in [IN_NATIVE, OUT_NATIVE] {
-            assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &intent_v2(flag, &s.in_mint, &s.out_mint, 1_000, 600, &[], &[])), bad, "a native side needs the native mint");
-        }
-        assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &intent_v2(IN_NATIVE | OUT_NATIVE, &native_mint(), &native_mint(), 1_000, 600, &[], &[])), bad, "SOL for SOL");
-        // Account count: 14 fixed + pre keys + template keys within one transaction's 64.
-        let mut keys = vec![(e.vault, 3u8)];
-        keys.extend((0..38).map(|_| (Pubkey::new_unique(), 0u8)));
-        keys.push((pool_id(), 0));
-        let big_pre = exec_payload_v2(&keys, &[(39, (0..39).collect(), vec![1])], &[], &[]);
-        let mut big_tm = tm.clone();
-        big_tm.extend((0..10).map(|_| (Pubkey::new_unique(), 0u8)));
-        assert_eq!(go(&mut e, f, &big_pre, &template(&big_tm, &dd)), Err(err(VaultError::KeyCountExceeded)), "14 + 40 + 16 > 64");
-        go(&mut e, f, &big_pre, &template(&tm, &dd)).expect("14 + 40 + 6 fits");
-        e.now(T0 + COUNT0_CANCEL_MIN_AGE_SECS);
-        e.run(&e.cancel_ix(1, Some(e.proposer))).expect("cancel");
-        e.propose(ix::PROPOSE_INTENT, 2, &intent_v2(f, &s.in_mint, &s.out_mint, 1_000, 600, &pre, &template(&tm, &dd))).expect("the well-formed intent (next nonce)");
-    }
-
-    #[test]
-    fn swap_v2_private_out_needs_the_rings_pool_allowed() {
+    fn swap_v2_finalize_rejects_retired_flags_and_bad_native_flags() {
         let mut e = Env::new();
         e.create(2, 3, 0, &[system_program::id(), token_program()]);
         let (a, b) = (Pubkey::new_unique(), Pubkey::new_unique());
-        let tm = template(&[(e.vault, T_SIG | T_W), (pool_id(), 0)], &deposit_data(false, &e.vault));
-        assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &intent_v2(OUT_PRIVATE, &a, &b, 1_000, 600, &[], &tm)), Err(err(VaultError::NotAllowlisted)));
+        let propose = |e: &mut Env, flags: u8, extra: &[u8]| {
+            let mut p = intent_v2(flags, &a, &b, 1_000, 600, &[], &[]);
+            p.extend_from_slice(extra);
+            e.propose(ix::PROPOSE_INTENT, 1, &p)
+        };
+        assert_eq!(propose(&mut e, IN_PRIVATE, &[]), Err(err(VaultError::PrivateInRetired)));
+        assert_eq!(propose(&mut e, OUT_PRIVATE, &[]), Err(err(VaultError::PrivateOutRetired)));
+        assert_eq!(propose(&mut e, IN_PRIVATE | OUT_PRIVATE, &[]), Err(err(VaultError::PrivateInRetired)));
+        assert_eq!(propose(&mut e, IN_PRIVATE, &[0]), Err(err(VaultError::PrivateInRetired)), "bit 4 wins over a trailing byte");
+        assert_eq!(propose(&mut e, OUT_PRIVATE | 16, &[]), Err(err(VaultError::PrivateOutRetired)), "bit 8 wins over an unknown bit");
+        assert_eq!(propose(&mut e, 16, &[]), Err(err(VaultError::BadIntent)), "unknown flag");
+        let mut trailing = intent_v2(0, &a, &b, 1_000, 600, &[], &[]);
+        trailing.push(0);
+        assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &trailing), Err(err(VaultError::TrailingBytes)));
+        assert_eq!(propose(&mut e, IN_NATIVE, &[]), Err(err(VaultError::BadIntent)), "a native side needs the native mint");
+        assert_eq!(propose(&mut e, OUT_NATIVE, &[]), Err(err(VaultError::BadIntent)), "a native side needs the native mint");
+        assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &intent_v2(IN_NATIVE | OUT_NATIVE, &native_mint(), &native_mint(), 1_000, 600, &[], &[])), Err(err(VaultError::BadIntent)), "SOL for SOL");
         e.propose(ix::PROPOSE_INTENT, 1, &intent_v2(0, &a, &b, 1_000, 600, &[], &[])).expect("a plain version 2 intent");
+    }
+
+    /// A nonempty version-2 fill is the retired Rings pre block. The same route with an empty fill still swaps.
+    #[test]
+    fn a_nonempty_v2_fill_is_malformed() {
+        let mut e = Env::new();
+        let s = V2::setup(&mut e, 0);
+        let payload = s.payload(&e);
+        s.approve(&mut e, &payload);
+        let mut ix = s.ix_with(&e, 600, &[], &[], &[], 400, 700);
+        let route_len = (ix.data.len() - 19) as u16;
+        ix.data[17..19].copy_from_slice(&route_len.to_le_bytes());
+        let before = (s.pub_in(&e), s.pub_out(&e), rd_u64(&e.cfg(), C_OPEN_NONCE));
+        assert_eq!(e.run(&ix), Err(err(VaultError::MalformedData)));
+        assert_eq!((s.pub_in(&e), s.pub_out(&e), rd_u64(&e.cfg(), C_OPEN_NONCE)), before);
+        e.run(&s.ix_with(&e, 600, &[], &[], &[], 400, 700)).expect("an empty fill still swaps");
+    }
+
+    /// Replace the payload of proposal `nonce` after Finalize and re-bind its hash: the state an older program could
+    /// have finalized (the approvals that follow sign the new hash, as they would have signed the old payload).
+    fn inject_payload(e: &mut Env, nonce: u64, payload: &[u8]) {
+        let (p, b) = e.pdas(nonce);
+        let mut buf = e.get(&b).data().to_vec();
+        assert_eq!(buf.len() - BUFFER_HEADER, payload.len(), "same length");
+        buf[BUFFER_HEADER..].copy_from_slice(payload);
+        e.acc.get_mut(&b).unwrap().set_data_from_slice(&buf);
+        e.acc.get_mut(&p).unwrap().data_as_mut_slice()[P_PAYLOAD_HASH..P_PAYLOAD_HASH + 32]
+            .copy_from_slice(&solana_nostd_sha256::hash(payload));
+    }
+    /// A loader Buffer whose authority is `auth`.
+    fn loader_buffer(e: &mut Env, auth: &Pubkey) -> Pubkey {
+        let lk = Pubkey::new_from_array(BPF_LOADER_UPGRADEABLE);
+        let mut d = vec![1u8, 0, 0, 0, 1];
+        d.extend_from_slice(auth.as_ref());
+        d.extend_from_slice(&[0u8; 64]);
+        let mut a = AccountSharedData::new(SOL, d.len(), &lk);
+        a.data_as_mut_slice().copy_from_slice(&d);
+        let k = Pubkey::new_unique();
+        e.acc.insert(k, a);
+        k
     }
 
     // ---------------- Token-2022 sides (swap intents version 2 only; intent.rs check_mint_2022) ----------------
@@ -2811,11 +3591,11 @@ mod tests {
             .expect("native SOL in, a Token-2022 token out");
         e.now(T0 + 2 * COUNT0_CANCEL_MIN_AGE_SECS);
         e.run(&e.cancel_ix(2, Some(e.proposer))).expect("cancel");
-        // The private sides keep their own checks, whatever the token program.
+        // A retired private bit is rejected on Token-2022 sides too, before the mint checks.
         let mut e = Env::new();
         let s = V2::setup(&mut e, IN_PRIVATE | OUT_PRIVATE);
-        let p = intent_v2_progs(s.flags, &s.in_mint, &s.out_mint, (&TOKEN_2022_PROGRAM, &TOKEN_2022_PROGRAM), &[token_program()], 1_000, 600, &s.pre(&e).0, &s.dep(&e));
-        e.propose(ix::PROPOSE_INTENT, 1, &p).expect("private sides with Token-2022");
+        let p = intent_v2_progs(s.flags, &s.in_mint, &s.out_mint, (&TOKEN_2022_PROGRAM, &TOKEN_2022_PROGRAM), &[token_program()], 1_000, 600, &[], &[]);
+        assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &p), Err(err(VaultError::PrivateInRetired)));
     }
 
     /// An approved version 2 intent (nonce 1, no flags) selling 1,000 of `in` for at least 600 of `out`, each side
@@ -2836,7 +3616,8 @@ mod tests {
         let acct = |prog: &Pubkey, mint: &Pubkey, owner: &Pubkey, amount: u64| {
             if prog == &t22() { token_account_2022(mint, owner, amount, true) } else { token_account(mint, owner, amount) }
         };
-        let [vault_in, vault_out, escrow_in, escrow_out] = [(); 4].map(|_| Pubkey::new_unique());
+        let (vault_in, vault_out) = (vault_ata(&e.vault, &in_mint, &inn.1), vault_ata(&e.vault, &out_mint, &out.1));
+        let [escrow_in, escrow_out] = [(); 2].map(|_| Pubkey::new_unique());
         e.acc.insert(in_mint, owned(inn.0, &inn.1));
         e.acc.insert(out_mint, owned(out.0, &out.1));
         e.acc.insert(vault_in, acct(&inn.1, &in_mint, &e.vault, 5_000));
@@ -2902,7 +3683,7 @@ mod tests {
             let f = approved_2022(&mut e, (inn, ip), (out, op));
             let r = e.run(&execute_v2_ix(&f, &[], &[]));
             println!("safe Token-2022 input mint, Token-2022 program absent: {r:?}");
-            assert_eq!(r, Err(InstructionError::AccountNotExecutable), "the check passed; the absent program cannot run");
+            assert_eq!(r, Err(InstructionError::UnsupportedProgramId), "the check passed; the absent program cannot run (Agave 4.x: UnsupportedProgramId; 2.1 said AccountNotExecutable)");
         }
         // Token-2022 output: the classic input moves, a do-nothing route runs, and the minimum is what refuses.
         let mut e = Env::new();
@@ -2924,8 +3705,8 @@ mod tests {
             return;
         };
         let mut e = Env::new();
-        e.m.add_program_with_elf_and_loader(&t22(), &elf, &mollusk_svm::program::loader_keys::LOADER_V3);
-        e.acc.insert(t22(), mollusk_svm::program::create_program_account_loader_v3(&t22()));
+        e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+        e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
         e.create(2, 3, 0, &[t22()]);
         let (mint, src, dst, thief) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
         // TransferFeeConfig: config authority, withdraw authority (the vault), withheld 0, two fee settings (0 bps).
@@ -2971,6 +3752,534 @@ mod tests {
         assert_eq!(try_it(&mut e, &keys, &[(3u8, vec![1u8, 2, 0], vec![38u8])], &[(1, u64::MAX)], &run), Err(err(VaultError::SpendLimitExceeded)), "1 SOL off a vault-controlled mint, whatever the table");
     }
 
+    /// Audit r1 (reviewer), with the real Token-2022 program: extension authorities the vault holds move no balance, so the
+    /// control check must keep them. Handing the mint's close authority or its permanent delegate to another key is
+    /// refused; giving the close authority up is allowed.
+    #[test]
+    fn token_2022_extension_authorities_stay_with_the_vault() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_extension_authorities_stay_with_the_vault: {T22_FIXTURE} is missing");
+            return;
+        };
+        let mut e = Env::new();
+        e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+        e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+        e.create(2, 3, 0, &[t22()]);
+        let (mint, thief) = (Pubkey::new_unique(), Pubkey::new_unique());
+        let v = e.vault.to_bytes().to_vec();
+        let mut md = mint_2022_data(&[(3, v.clone()), (12, v.clone())]); // MintCloseAuthority, PermanentDelegate: the vault
+        md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+        e.acc.insert(mint, owned(&md, &t22()));
+        let keys = [(e.vault, 2), (mint, 1), (t22(), 0)];
+        let run = vec![(e.vault, false), (mint, true), (t22(), false)];
+        let mut n = 0u64;
+        let mut try_it = |e: &mut Env, data: Vec<u8>| {
+            n += 1;
+            e.now(T0 + n as i64 * (CANCEL_DELAY_SECS + 1));
+            e.propose(ix::PROPOSE_EXEC, n, &exec_payload_v3(&keys, &[(2u8, vec![1u8, 0], data)], &[], &[], &[])).expect("propose");
+            let (x, y) = [(0, 1), (1, 2), (0, 2)][(n % 3) as usize];
+            e.approve(n, x).unwrap();
+            e.approve(n, y).unwrap();
+            let r = e.run(&e.execute_ix(n, &run));
+            if r.is_err() { e.now(T0 + (n as i64 + 1) * (CANCEL_DELAY_SECS + 1) - 1); e.run(&e.cancel_ix(n, Some(e.proposer))).expect("cancel"); }
+            r
+        };
+        // SetAuthority (6): CloseMint = 6, PermanentDelegate = 8 (spl-token-2022-interface AuthorityType).
+        for (ty, what) in [(6u8, "close authority"), (8, "permanent delegate")] {
+            let set = [vec![6u8, ty, 1], thief.to_bytes().to_vec()].concat();
+            assert_eq!(try_it(&mut e, set), Err(err(VaultError::TokenAuthorityChanged)), "{what} handed away");
+        }
+        try_it(&mut e, vec![6u8, 6, 0]).expect("the close authority given up");
+        assert_eq!(&e.get(&mint).data()[170..202], &[0u8; 32], "closed for good: no close authority");
+    }
+
+    /// Audit r2 (reviewer): the vault's mint authority does not create a new extension authority for another key. On the
+    /// real Token-2022 program, TokenMetadata Initialize on a vault mint (MetadataPointer to itself) naming a stranger as
+    /// update authority is refused; naming the vault works.
+    #[test]
+    fn token_2022_new_metadata_authority_stays_with_the_vault() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_new_metadata_authority_stays_with_the_vault: {T22_FIXTURE} is missing");
+            return;
+        };
+        // "thief, then renounce": the vault gives up its mint authority after naming the stranger, in the same execute (r4).
+        for who in ["thief", "vault", "thief, then renounce"] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let (mint, thief) = (Pubkey::new_unique(), Pubkey::new_unique());
+            let renounce = who == "thief, then renounce";
+            let who = if renounce { "thief" } else { who };
+            let mut md = mint_2022_data(&[(18, [e.vault.to_bytes(), mint.to_bytes()].concat())]); // MetadataPointer -> itself
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            e.acc.insert(mint, owned(&md, &t22()));
+            e.acc.insert(thief, AccountSharedData::new(0, 0, &system_program::id()));
+            let mut keys = vec![(e.vault, 2), (mint, 1), (t22(), 0)];
+            let mut run = vec![(e.vault, false), (mint, true), (t22(), false)];
+            if who == "thief" { keys.push((thief, 0)); run.push((thief, false)); }
+            let s = |x: &str| [(x.len() as u32).to_le_bytes().to_vec(), x.as_bytes().to_vec()].concat();
+            let data = [vec![210u8, 225, 30, 162, 88, 184, 77, 141], s("Name"), s("SYM"), s("https://x")].concat();
+            let upd_i = if who == "thief" { 3u8 } else { 0 };
+            let mut steps = vec![(2u8, vec![1u8, upd_i, 1, 0], data)];
+            if renounce { steps.push((2u8, vec![1u8, 0], vec![6u8, 0, 0])); } // SetAuthority MintTokens -> None
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &steps, &[], &[], &[])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let r = e.run(&e.execute_ix(1, &run));
+            if who == "thief" { assert_eq!(r, Err(err(VaultError::TokenAuthorityChanged)), "a stranger as update authority"); } else { r.expect("the vault as update authority"); }
+        }
+    }
+
+    /// Audit r3 (reviewer program H), real Token-2022 program: a mint made in the execute with the vault as mint authority
+    /// and another key as permanent delegate is refused; the vault as its own permanent delegate works.
+    #[test]
+    fn token_2022_new_vault_mint_has_no_foreign_permanent_delegate() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_new_vault_mint_has_no_foreign_permanent_delegate: {T22_FIXTURE} is missing");
+            return;
+        };
+        for who in ["thief", "vault", "fee thief", "freeze thief"] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let mint = Pubkey::new_unique();
+            let delegate = if who == "thief" { Pubkey::new_unique() } else { e.vault };
+            let freeze = if who == "freeze thief" { [vec![1u8], Pubkey::new_unique().to_bytes().to_vec()].concat() } else { vec![0] };
+            let fee = who == "fee thief";
+            // 165 base bytes + the account type + one TLV entry (PermanentDelegate 32 bytes, or TransferFeeConfig 108):
+            // not yet a mint
+            e.acc.insert(mint, owned(&vec![0u8; 165 + 1 + 4 + if fee { 108 } else { 32 }], &t22()));
+            let keys = vec![(mint, 1), (t22(), 0)]; // neither step names the vault: it signs nothing here
+            let run = vec![(mint, true), (t22(), false)];
+            let perm = if fee { // InitializeTransferFeeConfig: config authority the vault, withdraw authority a stranger
+                [vec![26u8, 0, 1], e.vault.to_bytes().to_vec(), vec![1], Pubkey::new_unique().to_bytes().to_vec(), 10u16.to_le_bytes().to_vec(), 1_000u64.to_le_bytes().to_vec()].concat()
+            } else { [vec![35u8], delegate.to_bytes().to_vec()].concat() }; // InitializePermanentDelegate
+            let init = [vec![20u8, 6], e.vault.to_bytes().to_vec(), freeze].concat(); // InitializeMint2: authority the vault
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[(1u8, vec![0u8], perm), (1u8, vec![0u8], init)], &[], &[], &[])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let r = e.run(&e.execute_ix(1, &run));
+            if who == "vault" { r.expect("the vault as its own permanent delegate"); } else { assert_eq!(r, Err(err(VaultError::TokenAuthorityChanged)), "{who}"); }
+        }
+        // A mint that already was one (the vault its mint authority, another key's permanent delegate or fee-withdraw
+        // authority from before) is not new: a step that names it writable still runs (AmountToUiAmount changes nothing).
+        for (fee, frozen) in [(false, false), (true, false), (false, true)] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let mint = Pubkey::new_unique();
+            let mut md = mint_2022_data(&[if fee {
+                (ext::TRANSFER_FEE_CONFIG, [e.vault.to_bytes().to_vec(), Pubkey::new_unique().to_bytes().to_vec(), vec![0u8; 44]].concat())
+            } else { (ext::PERMANENT_DELEGATE, Pubkey::new_unique().to_bytes().to_vec()) }]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            if frozen { md[46] = 1; md[50..82].copy_from_slice(Pubkey::new_unique().as_ref()); } // a stranger's freeze authority
+            md[36..44].copy_from_slice(&7_000u64.to_le_bytes()); // tokens already out: none minted here
+            e.acc.insert(mint, owned(&md, &t22()));
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&[(mint, 1), (t22(), 0)], &[(1u8, vec![0u8], [vec![23u8], 5u64.to_le_bytes().to_vec()].concat())], &[], &[], &[])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            e.run(&e.execute_ix(1, &[(mint, true), (t22(), false)])).expect(if fee { "an existing mint with an old foreign fee-withdraw authority" } else if frozen { "an old foreign freeze authority" } else { "an existing mint with an old foreign delegate" });
+        }
+    }
+
+    /// Audit r4 (reviewer program H), real Token-2022 program: extensions planted with no signature on a mint account not yet
+    /// initialized (permanent delegate, or a fee-withdraw authority of another key) are refused when the execute
+    /// initializes it with the vault as mint authority; the same account initialized for a stranger is not the vault's.
+    #[test]
+    fn token_2022_planted_extension_on_uninitialized_vault_mint_refused() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_planted_extension_on_uninitialized_vault_mint_refused: {T22_FIXTURE} is missing");
+            return;
+        };
+        // Audit r4 (reviewer program M): a transfer-hook program with no hook authority (nobody can ever clear it); the same
+        // hook with the vault as its authority is the vault's to change, and passes.
+        for (who, ok) in [("delegate", false), ("fee", false), ("fixed hook", false), ("vault's hook", true), ("stranger's mint", true)] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let mint = Pubkey::new_unique();
+            // An outsider plants the extension first, in a transaction of its own and with no signature (Token-2022 lets
+            // anyone initialize an extension on a mint account not yet initialized).
+            let fee = who == "fee";
+            let hook = who.contains("hook");
+            e.acc.insert(mint, owned(&vec![0u8; 165 + 1 + 4 + if fee { 108 } else if hook { 64 } else { 32 }], &t22()));
+            let plant = if hook {
+                let a = if who == "fixed hook" { [0u8; 32] } else { e.vault.to_bytes() };
+                [vec![36u8, 0], a.to_vec(), Pubkey::new_unique().to_bytes().to_vec()].concat() // TransferHook Initialize
+            } else if fee {
+                [vec![26u8, 0, 1], e.vault.to_bytes().to_vec(), vec![1], Pubkey::new_unique().to_bytes().to_vec(), 10u16.to_le_bytes().to_vec(), 1_000u64.to_le_bytes().to_vec()].concat()
+            } else { [vec![35u8], Pubkey::new_unique().to_bytes().to_vec()].concat() };
+            e.run(&Instruction { program_id: t22(), accounts: vec![AccountMeta::new(mint, false)], data: plant }).expect("planted, unsigned");
+            assert_eq!(e.get(&mint).data()[45], 0, "still not initialized");
+            let auth = if who == "stranger's mint" { Pubkey::new_unique() } else { e.vault };
+            let init = [vec![20u8, 6], auth.to_bytes().to_vec(), vec![0]].concat(); // InitializeMint2
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&[(mint, 1), (t22(), 0)], &[(1u8, vec![0u8], init)], &[], &[], &[])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let r = e.run(&e.execute_ix(1, &[(mint, true), (t22(), false)]));
+            if ok { r.expect(who); } else { assert_eq!(r, Err(err(VaultError::TokenAuthorityChanged)), "{who}"); }
+        }
+    }
+
+    /// Audit r5, real Token-2022: (reviewer program M) a token program's Batch is refused at propose; (reviewers L) the
+    /// vault may give up its own transfer-hook authority; (reviewers L) a mint the vault mints with confidential
+    /// mint/burn is refused.
+    /// Audit r6 (reviewer program M, reviewer M), real Token-2022: a mint made here whose mint authority is a 1-of-2 token
+    /// multisig (the vault, another key), minted through it: refused (80), so the other key is not left minting alone.
+    #[test]
+    fn token_2022_multisig_signer_refused() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_multisig_signer_refused: {T22_FIXTURE} is missing");
+            return;
+        };
+        for multisig in [true, false] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let (mint, dest, ms, other) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+            e.acc.insert(mint, owned(&[0u8; 82], &t22()));
+            e.acc.insert(dest, token_account_2022(&mint, &e.vault, 0, false));
+            let mut md = vec![0u8; 355];
+            md[0] = 1; md[1] = 2; md[2] = 1; // m = 1, n = 2, initialized
+            md[3..35].copy_from_slice(e.vault.as_ref());
+            md[35..67].copy_from_slice(other.as_ref());
+            e.acc.insert(ms, owned(&md, &t22()));
+            let auth = if multisig { ms } else { e.vault };
+            let mut keys = vec![(e.vault, 2), (mint, 1), (t22(), 0), (dest, 1)];
+            let mint_to = if multisig { keys.push((ms, 0)); vec![1u8, 3, 4, 0] } else { vec![1u8, 3, 0] };
+            let steps = vec![
+                (2u8, vec![1u8], [vec![20u8, 6], auth.to_bytes().to_vec(), vec![0]].concat()), // InitializeMint2
+                (2u8, mint_to, [vec![7u8], 1_000u64.to_le_bytes().to_vec()].concat()), // MintTo
+            ];
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &steps, &[], &[], &[(1, u64::MAX)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let r = e.run(&e.execute_ix(1, &run));
+            if multisig { assert_eq!(r, Err(err(VaultError::TokenMultisig))); } else { r.expect("the vault itself as mint authority"); }
+        }
+    }
+
+    /// owner 11-22 item 16 (lead review of 400999f), real Token-2022, v4: an inherited 5,000-bps fee the vault (fee-config
+    /// authority) lowers to 500 passes; raised to 6,000 it is refused at check_fees's call site (62).
+    #[test]
+    fn inherited_fee_lowered_not_raised_v4() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED inherited_fee_lowered_not_raised_v4: {T22_FIXTURE} is missing");
+            return;
+        };
+        for (bps, want) in [(500u16, Ok(())), (6_000, Err(err(VaultError::UnsafeMint)))] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let mint = Pubkey::new_unique();
+            let mut fee_cfg = [e.vault.to_bytes().to_vec(), vec![0u8; 32], vec![0u8; 8], vec![0u8; 36]].concat();
+            fee_cfg[88..90].copy_from_slice(&5_000u16.to_le_bytes());
+            fee_cfg[106..108].copy_from_slice(&5_000u16.to_le_bytes());
+            let mut md = mint_2022_data(&[(ext::TRANSFER_FEE_CONFIG, fee_cfg)]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let keys = [(e.vault, 2), (mint, 1), (t22(), 0)];
+            let set = [vec![26u8, 5], bps.to_le_bytes().to_vec(), 1_000u64.to_le_bytes().to_vec()].concat(); // SetTransferFee
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[(2u8, vec![1u8, 0], set)], &[], &[], &[(1, u64::MAX)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            assert_eq!(e.run(&e.execute_ix(1, &run)), want, "5000 to {bps} bps");
+        }
+    }
+
+    #[test]
+    fn token_2022_batch_hook_renounce_confidential() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_batch_hook_renounce_confidential: {T22_FIXTURE} is missing");
+            return;
+        };
+        let env = || {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22(), token_program()]);
+            e
+        };
+        let go = |e: &mut Env, keys: &[(Pubkey, u8)], steps: &[(u8, Vec<u8>, Vec<u8>)]| {
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(keys, steps, &[], &[], &[(1, u64::MAX)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            e.run(&e.execute_ix(1, &run))
+        };
+        // Batch, both token programs
+        for prog in [t22(), token_program()] {
+            let mut e = env();
+            let mint = Pubkey::new_unique();
+            let keys = [(e.vault, 2), (mint, 1), (prog, 0)];
+            let batch = [vec![255u8, 1, 1], vec![23u8, 1, 0, 0, 0, 0, 0, 0, 0]].concat(); // Batch [AmountToUiAmount 1]
+            assert_eq!(e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &[(2u8, vec![1u8], batch)], &[], &[], &[(1, u64::MAX)])), Err(err(VaultError::TokenBatch)));
+        }
+        // the vault gives up its own hook authority (the hook program stays: fixed from now on)
+        {
+            let mut e = env();
+            let mint = Pubkey::new_unique();
+            let mut md = mint_2022_data(&[(ext::TRANSFER_HOOK, [e.vault.to_bytes().to_vec(), Pubkey::new_unique().to_bytes().to_vec()].concat())]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let keys = [(e.vault, 2), (mint, 1), (t22(), 0)];
+            go(&mut e, &keys, &[(2u8, vec![1u8, 0], vec![6u8, 10, 0])]).expect("SetAuthority TransferHookProgramId -> None"); // 10: TransferHookProgramId
+            assert_eq!(&e.get(&mint).data()[170..202], &[0u8; 32], "the hook authority is gone");
+        }
+        // audit r9 (reviewer program L): point the hook at another program, then give the authority up, in one execute:
+        // refused by check_hooks at its call site (the program at the start is what may stay fixed)
+        {
+            let mut e = env();
+            let mint = Pubkey::new_unique();
+            let mut md = mint_2022_data(&[(ext::TRANSFER_HOOK, [e.vault.to_bytes().to_vec(), Pubkey::new_unique().to_bytes().to_vec()].concat())]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let keys = [(e.vault, 2), (mint, 1), (t22(), 0)];
+            let update = [vec![36u8, 1], Pubkey::new_unique().to_bytes().to_vec()].concat(); // TransferHook Update
+            assert_eq!(go(&mut e, &keys, &[(2u8, vec![1u8, 0], update), (2u8, vec![1u8, 0], vec![6u8, 10, 0])]), Err(err(VaultError::TokenAuthorityChanged)));
+        }
+        // confidential mint/burn on a mint the vault mints
+        {
+            let mut e = env();
+            let mint = Pubkey::new_unique();
+            let mut md = mint_2022_data(&[(ext::CONFIDENTIAL_MINT_BURN, vec![0; 196])]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let keys = [(mint, 1), (t22(), 0)];
+            assert_eq!(go(&mut e, &keys, &[(1u8, vec![0u8], vec![23u8, 1, 0, 0, 0, 0, 0, 0, 0])]), Err(err(VaultError::ConfidentialUnsupported))); // AmountToUiAmount
+        }
+    }
+
+    /// Audit r4 (reviewer program M), the control: a mint already live with a fixed transfer hook (no hook authority), the
+    /// vault its mint authority, can still be minted on; only a fixed hook that was not there before is refused.
+    #[test]
+    fn token_2022_existing_fixed_hook_mint_still_mints() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_existing_fixed_hook_mint_still_mints: {T22_FIXTURE} is missing");
+            return;
+        };
+        let mut e = Env::new();
+        e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+        e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+        e.create(2, 3, 0, &[t22()]);
+        let (mint, dest) = (Pubkey::new_unique(), Pubkey::new_unique());
+        let mut md = mint_2022_data(&[(ext::TRANSFER_HOOK, [vec![0; 32], Pubkey::new_unique().to_bytes().to_vec()].concat())]);
+        md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+        e.acc.insert(mint, owned(&md, &t22()));
+        e.acc.insert(dest, token_account_2022(&mint, &e.vault, 0, false));
+        let keys = [(e.vault, 2), (mint, 1), (t22(), 0), (dest, 1)];
+        let steps = [(2u8, vec![1u8, 3, 0], [vec![7u8], 1_000u64.to_le_bytes().to_vec()].concat())]; // MintTo
+        e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &steps, &[], &[], &[(1, u64::MAX)])).expect("propose");
+        e.approve(1, 0).unwrap();
+        e.approve(1, 1).unwrap();
+        let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+        e.run(&e.execute_ix(1, &run)).expect("the hook was fixed before: not this execute's doing");
+    }
+
+    /// Audit r4 (reviewer program M, reviewer M), real Token-2022 program: tokens the vault mints in an execute carry no permanent
+    /// delegate of another key when retained by the vault (round 5 N3); a mint made here and renounced after minting still has no foreign delegate.
+    #[test]
+    fn token_2022_minted_tokens_have_no_foreign_permanent_delegate() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_minted_tokens_have_no_foreign_permanent_delegate: {T22_FIXTURE} is missing");
+            return;
+        };
+        for (who, made_here) in [("thief", false), ("vault", false), ("thief", true), ("vault", true)] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let (mint, dest) = (Pubkey::new_unique(), Pubkey::new_unique());
+            let delegate = if who == "thief" { Pubkey::new_unique() } else { e.vault };
+            if made_here {
+                e.acc.insert(mint, owned(&vec![0u8; 165 + 1 + 4 + 32], &t22()));
+            } else { // made by someone else: the vault its mint authority, `delegate` its permanent delegate, no supply
+                let mut md = mint_2022_data(&[(ext::PERMANENT_DELEGATE, delegate.to_bytes().to_vec())]);
+                md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+                e.acc.insert(mint, owned(&md, &t22()));
+            }
+            e.acc.insert(dest, token_account_2022(&mint, &e.vault, 0, false));
+            let keys = vec![(e.vault, 2), (mint, 1), (t22(), 0), (dest, 1)];
+            let run = vec![(e.vault, false), (mint, true), (t22(), false), (dest, true)];
+            let mint_to = (2u8, vec![1u8, 3, 0], [vec![7u8], 1_000_000u64.to_le_bytes().to_vec()].concat()); // MintTo
+            let steps = if made_here { vec![
+                (2u8, vec![1u8], [vec![35u8], delegate.to_bytes().to_vec()].concat()), // InitializePermanentDelegate
+                (2u8, vec![1u8], [vec![20u8, 6], e.vault.to_bytes().to_vec(), vec![0]].concat()), // InitializeMint2
+                mint_to,
+                (2u8, vec![1u8, 0], vec![6u8, 0, 0]), // SetAuthority MintTokens -> None
+            ] } else { vec![mint_to] };
+            // A mint the vault controls before the execute is a holding: minting on it is spending, within a limit.
+            let limits = if made_here { vec![] } else { vec![(1u8, u64::MAX)] };
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &steps, &[], &[], &limits)).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            let r = e.run(&e.execute_ix(1, &run));
+            if who == "vault" { r.expect("own delegate"); } else { assert_eq!(r, Err(err(VaultError::TokenAuthorityChanged)), "made here: {made_here}"); }
+        }
+    }
+
+    /// Audit r4 (reviewer H1, H2), with the real Token-2022: minting is seen between steps, not only at the ends. (1) An
+    /// existing mint (vault mint authority, a thief's permanent delegate, supply 1,000): Burn 1,000 from a third party's
+    /// account delegated to the vault, then MintTo 1,000 to a third party: supply 1,000 -> 0 -> 1,000 is minting. (2) A mint
+    /// made here with a thief as freeze authority, minted, then renounced: the vault minted on it.
+    #[test]
+    fn token_2022_minting_is_seen_between_steps() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_minting_is_seen_between_steps: {T22_FIXTURE} is missing");
+            return;
+        };
+        let load = |e: &mut Env| {
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+        };
+        let go = |e: &mut Env, keys: &[(Pubkey, u8)], steps: &[(u8, Vec<u8>, Vec<u8>)], limits: &[(u8, u64)]| {
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(keys, steps, &[], &[], limits)).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            e.run(&e.execute_ix(1, &run))
+        };
+        // (1) burn, then mint
+        // audit r5 (reviewers): mint then burn (1,000 -> 2,000 -> 1,000) is minting too
+        for (order, want) in [("burn,mint", Err(err(VaultError::SpendLimitExceeded))), ("mint,burn", Err(err(VaultError::SpendLimitExceeded))), ("burn", Ok(()))] {
+            let mut e = Env::new();
+            load(&mut e);
+            let (mint, theirs, dest, thief) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+            let mut md = mint_2022_data(&[(ext::PERMANENT_DELEGATE, thief.to_bytes().to_vec())]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            md[36..44].copy_from_slice(&1_000u64.to_le_bytes());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let mut td = token_account_2022(&mint, &Pubkey::new_unique(), 1_000, false).data().to_vec();
+            td[72] = 1; td[76..108].copy_from_slice(e.vault.as_ref()); td[121..129].copy_from_slice(&1_000u64.to_le_bytes());
+            e.acc.insert(theirs, owned(&td, &t22()));
+            // Keep the gross-mint limit test independent of the N3 retained-balance guard.
+            e.acc.insert(dest, token_account_2022(&mint, &Pubkey::new_unique(), 0, false));
+            let mut keys = vec![(e.vault, 2), (mint, 1), (t22(), 0), (theirs, 1)];
+            let burn_ix = (2u8, vec![3u8, 1, 0], [vec![8u8], 1_000u64.to_le_bytes().to_vec()].concat()); // Burn, the vault as delegate
+            let mint_to = (2u8, vec![1u8, 4, 0], [vec![7u8], 1_000u64.to_le_bytes().to_vec()].concat());
+            if order != "burn" { keys.push((dest, 1)); }
+            let steps = match order { "burn,mint" => vec![burn_ix, mint_to], "mint,burn" => vec![mint_to, burn_ix], _ => vec![burn_ix] }; // the control: the burn alone mints nothing
+            assert_eq!(go(&mut e, &keys, &steps, &[(1, 999), (3, u64::MAX)]), want, "{order}");
+        }
+        // (2) made here, a thief's freeze authority, minted, renounced
+        // audit r5 (reviewer program M, reviewer M): nor handed to another key after minting
+        for (thief_freezes, to_thief) in [(true, false), (false, false), (false, true)] {
+            let mut e = Env::new();
+            load(&mut e);
+            let (mint, dest) = (Pubkey::new_unique(), Pubkey::new_unique());
+            e.acc.insert(mint, owned(&[0u8; 82], &t22()));
+            e.acc.insert(dest, token_account_2022(&mint, &e.vault, 0, false));
+            let freeze = if thief_freezes { Pubkey::new_unique() } else { e.vault };
+            let keys = vec![(e.vault, 2), (mint, 1), (t22(), 0), (dest, 1)];
+            let steps = vec![
+                (2u8, vec![1u8], [vec![20u8, 6], e.vault.to_bytes().to_vec(), vec![1], freeze.to_bytes().to_vec()].concat()), // InitializeMint2
+                (2u8, vec![1u8, 3, 0], [vec![7u8], 1_000u64.to_le_bytes().to_vec()].concat()), // MintTo
+                // SetAuthority MintTokens -> None, or -> a thief
+                (2u8, vec![1u8, 0], if to_thief { [vec![6u8, 0, 1], Pubkey::new_unique().to_bytes().to_vec()].concat() } else { vec![6u8, 0, 0] }),
+            ];
+            let r = go(&mut e, &keys, &steps, &[]);
+            if thief_freezes || to_thief { assert_eq!(r, Err(err(VaultError::TokenAuthorityChanged)), "freeze {thief_freezes} to thief {to_thief}"); } else { r.expect("the vault's own freeze authority"); }
+        }
+    }
+
+    /// Audit r7 (reviewers program M), the real Token-2022 on v4: Burn 1,000 of a third party's tokens delegated to the
+    /// vault, then MintTo 1,000 to another key: the supply ends where it began, yet 1,000 were minted: a mint limit of 0
+    /// refuses it; a limit of 1,000 allows it.
+    #[test]
+    fn token_2022_burn_does_not_hide_minting_from_the_limit() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED token_2022_burn_does_not_hide_minting_from_the_limit: {T22_FIXTURE} is missing");
+            return;
+        };
+        for (limit, want) in [(0u64, Err(err(VaultError::SpendLimitExceeded))), (999, Err(err(VaultError::SpendLimitExceeded))), (1_000, Ok(()))] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22()]);
+            let (mint, theirs, dest) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+            let mut md = mint_2022_data(&[]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            md[36..44].copy_from_slice(&1_000u64.to_le_bytes());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let mut td = token_account_2022(&mint, &Pubkey::new_unique(), 1_000, false).data().to_vec();
+            td[72] = 1; td[76..108].copy_from_slice(e.vault.as_ref()); td[121..129].copy_from_slice(&1_000u64.to_le_bytes());
+            e.acc.insert(theirs, owned(&td, &t22()));
+            e.acc.insert(dest, token_account_2022(&mint, &Pubkey::new_unique(), 0, false));
+            let keys = vec![(e.vault, 2), (mint, 1), (t22(), 0), (theirs, 1), (dest, 1)];
+            let steps = vec![
+                (2u8, vec![3u8, 1, 0], [vec![8u8], 1_000u64.to_le_bytes().to_vec()].concat()), // Burn, the vault as delegate
+                (2u8, vec![1u8, 4, 0], [vec![7u8], 1_000u64.to_le_bytes().to_vec()].concat()), // MintTo another key
+            ];
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &steps, &[], &[], &[(1, limit)])).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            assert_eq!(e.run(&e.execute_ix(1, &run)), want, "limit {limit}");
+        }
+    }
+
+    /// Audit r9 (reviewers; corrects r8): a mint with confidential transfer fees whose transfer-fee
+    /// withdraw authority is the vault may be passed to a token step (no lockout), but not to a step of another program
+    /// that the vault signs (it could withdraw the encrypted fees). Control: the same system step without that mint.
+    #[test]
+    #[allow(clippy::type_complexity)]
+    fn execute_confidential_fee_mint_only_in_token_steps() {
+        let Ok(elf) = std::fs::read(T22_FIXTURE) else {
+            println!("SKIPPED execute_confidential_fee_mint_only_in_token_steps: {T22_FIXTURE} is missing");
+            return;
+        };
+        let sys = system_program::id();
+        for (token_step, with, want) in [(true, true, Ok(())), (false, true, Err(err(VaultError::ConfidentialUnsupported))), (false, false, Ok(()))] {
+            let mut e = Env::new();
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
+            e.create(2, 3, 0, &[t22(), sys]);
+            let (mint, dest, cmint) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+            let mut md = mint_2022_data(&[]);
+            md[0] = 1; md[4..36].copy_from_slice(e.vault.as_ref());
+            md[36..44].copy_from_slice(&1_000u64.to_le_bytes());
+            e.acc.insert(mint, owned(&md, &t22()));
+            let other = Pubkey::new_unique().to_bytes().to_vec();
+            let cd = mint_2022_data(&[(1, [other.clone(), e.vault.to_bytes().to_vec(), vec![0u8; 44]].concat()), (16, [other, vec![7u8; 32], vec![0u8; 65]].concat())]);
+            e.acc.insert(cmint, owned(&cd, &t22()));
+            e.acc.insert(dest, token_account_2022(&mint, &Pubkey::new_unique(), 0, false));
+            let (mut keys, mut accs, steps): (Vec<(Pubkey, u8)>, Vec<u8>, Vec<(u8, Vec<u8>, Vec<u8>)>);
+            if token_step {
+                keys = vec![(e.vault, 2), (mint, 1), (t22(), 0), (dest, 1)];
+                accs = vec![1u8, 3, 0];
+            } else {
+                keys = vec![(e.vault, 3), (mint, 1), (sys, 0), (dest, 1)];
+                accs = vec![0u8, 3];
+            }
+            if with {
+                keys.push((cmint, 0)); // an extra account the step ignores (every key must be used: error 28)
+                accs.push(4);
+            }
+            if token_step {
+                steps = vec![(2u8, accs, [vec![7u8], 10u64.to_le_bytes().to_vec()].concat())]; // MintTo
+            } else {
+                keys.retain(|(k, _)| k != &mint);
+                accs = accs.iter().map(|&x| if x > 1 { x - 1 } else { x }).collect();
+                steps = vec![(1u8, accs, [2u32.to_le_bytes().to_vec(), 0u64.to_le_bytes().to_vec()].concat())]; // System Transfer of 0
+            }
+            let run: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+            let limits: &[(u8, u64)] = if token_step { &[(1, 10)] } else { &[] };
+            e.propose(ix::PROPOSE_EXEC, 1, &exec_payload_v3(&keys, &steps, &[], &[], limits)).expect("propose");
+            e.approve(1, 0).unwrap();
+            e.approve(1, 1).unwrap();
+            assert_eq!(e.run(&e.execute_ix(1, &run)), want, "token step {token_step}, with the confidential-fee mint {with}");
+        }
+    }
+
     /// With the real Token-2022 program (test-fixtures/spl-token-2022/, dumped from chain like the classic one):
     /// a swap from a classic token, and one between two Token-2022 tokens, through a stand-in market.
     /// Skipped, loudly, while the binary is absent.
@@ -2989,8 +4298,8 @@ mod tests {
         for (inn, ip, out, op) in [(&classic, token_program(), &meta, t22()), (&plain, t22(), &meta, t22()), (&rich, t22(), &meta, t22())] {
             let mut e = Env::new();
             e.add_token();
-            e.m.add_program_with_elf_and_loader(&t22(), &elf, &mollusk_svm::program::loader_keys::LOADER_V3);
-            e.acc.insert(t22(), mollusk_svm::program::create_program_account_loader_v3(&t22()));
+            e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+            e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
             let f = approved_2022(&mut e, (inn, ip), (out, op));
             let (owner, pool_in, pool_out) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
             let acct = |prog: &Pubkey, mint: &Pubkey, owner: &Pubkey, amount: u64| {
@@ -3058,7 +4367,7 @@ mod tests {
             let allow = if open_mode { vec![] } else { vec![token_program(), t22()] };
             let mut d = e.create_data(2, 3, 0, &allow, [0u8; 32]);
             d[35] = open_mode as u8; // flags
-            e.run(&e.create_ix(d)).expect("create");
+            e.write_v4(&d).expect("create");
             assert_eq!((e.vault, e.cfg()[C_FLAGS]), (v, open_mode as u8));
             e.propose(ix::PROPOSE_EXEC, 1, &one_call(1, &v, vault_flags, prog, accs, data.to_vec()))
         };
@@ -3088,20 +4397,6 @@ mod tests {
         }
     }
 
-    /// The pre block of a swap intent is an exec payload run as the vault, so it is held to the same rule.
-    #[test]
-    fn a_swap_intents_pre_block_is_held_to_the_token_2022_transfer_rule() {
-        let mut e = Env::new();
-        e.create(2, 3, 0, &[system_program::id(), token_program(), pool_id(), t22()]);
-        let v = e.vault;
-        let [a, b, source, mint, dest, multisig] = [(); 6].map(|_| Pubkey::new_unique());
-        let mut go = |accs: &[Pubkey], data: Vec<u8>| e.propose(ix::PROPOSE_INTENT, 1, &intent_v2(IN_PRIVATE, &a, &b, 1_000, 600, &one_call(2, &v, 3, t22(), accs, data), &[]));
-        for data in [checked(5), checked_with_fee(5)] {
-            assert_eq!(go(&[source, mint, dest, multisig, v], data), Err(err(VaultError::ForbiddenSigner)));
-        }
-        go(&[source, mint, dest, v], checked(5)).expect("the vault as the authority");
-    }
-
     /// What that rule guards against, tried on the real Token-2022 program (the fixture; skipped, loudly, while it is
     /// absent). The vault's program takes no part: `who` is any account that signs a transfer, as the vault would. The
     /// mint's hook program (the stand-in, role 5) asks for `who` as a writable signer and takes lamports from it if it
@@ -3115,12 +4410,14 @@ mod tests {
             return;
         };
         let mut e = Env::new();
-        e.m.add_program_with_elf_and_loader(&t22(), &elf, &mollusk_svm::program::loader_keys::LOADER_V3);
-        e.acc.insert(t22(), mollusk_svm::program::create_program_account_loader_v3(&t22()));
+        e.m.add_program_with_loader_and_elf(&t22(), &mollusk_svm::program::loader_keys::LOADER_V3, &elf);
+        e.acc.insert(t22(), AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&t22())));
         let [hook, mint, who, thief, record, multisig, behind, key, by_key, own, dest] = [(); 11].map(|_| Pubkey::new_unique());
         e.add_stand_in(&hook);
         e.acc.insert(who, AccountSharedData::new(10 * SOL, 0, &system_program::id()));
         e.acc.insert(record, AccountSharedData::new(SOL, 2, &hook));
+        // Rent-exempt to begin with: Agave 4.4 (mollusk 0.17) checks rent states after execution, as the runtime does.
+        e.acc.insert(thief, AccountSharedData::new(SOL, 0, &system_program::id()));
         e.acc.insert(mint, owned(&mint_2022_data(&[(ext::TRANSFER_HOOK, [vec![0; 32], hook.to_bytes().to_vec()].concat())]), &t22()));
         // A token account of a mint with a hook carries TransferHookAccount (type 15, one byte).
         let acct = |owner: &Pubkey, amount: u64| {
@@ -3165,17 +4462,17 @@ mod tests {
         direct.data = [&[105u8, 37, 101, 197, 75, 251, 102, 26][..], &7u64.to_le_bytes()].concat();
         direct.accounts.insert(4, AccountMeta::new_readonly(list, false));
         e.run(&direct).expect("the hook, called directly");
-        assert_eq!(seen(&e), (0, vec![1, 1], 10 * SOL - 7, 7), "handed a signature, the hook program spends as `who`");
+        assert_eq!(seen(&e), (0, vec![1, 1], 10 * SOL - 7, SOL + 7), "handed a signature, the hook program spends as `who`");
 
         // Through Token-2022. `who` as the authority (and once more after it, because the hook's list names it):
         e.run(&send(own, AccountMeta::new(who, true))).expect("the ordinary transfer");
-        assert_eq!(seen(&e), (SOL, vec![2, 0], 10 * SOL - 7, 7), "the hook ran and got no signature");
+        assert_eq!(seen(&e), (SOL, vec![2, 0], 10 * SOL - 7, SOL + 7), "the hook ran and got no signature");
         // `who` behind a multisig, the shape rule P16 refuses for the vault:
         e.run(&send(behind, AccountMeta::new_readonly(multisig, false))).expect("the transfer through the multisig");
-        assert_eq!(seen(&e), (2 * SOL, vec![3, 0], 10 * SOL - 7, 7), "the hook ran and got no signature");
+        assert_eq!(seen(&e), (2 * SOL, vec![3, 0], 10 * SOL - 7, SOL + 7), "the hook ran and got no signature");
         // `who` as a signer that has nothing to do with the transfer (another key is the authority):
         e.run(&send(by_key, AccountMeta::new_readonly(key, true))).expect("the transfer by another key");
-        assert_eq!(seen(&e), (3 * SOL, vec![4, 0], 10 * SOL - 7, 7), "the hook ran and got no signature");
+        assert_eq!(seen(&e), (3 * SOL, vec![4, 0], 10 * SOL - 7, SOL + 7), "the hook ran and got no signature");
         // The unchecked Transfer (3) never reaches a hook: without the mint, Token-2022 refuses the token.
         let plain = Instruction::new_with_bytes(t22(), &transfer(SOL), vec![AccountMeta::new(own, false), AccountMeta::new(dest, false), AccountMeta::new(who, true)]);
         assert_eq!(e.run(&plain), Err(InstructionError::Custom(31)), "Token-2022: MintRequiredForTransfer");
@@ -3188,7 +4485,7 @@ mod tests {
     fn swap_v2_refuses_any_permanent_delegate_on_the_output_mint_and_keeps_the_input_rule() {
         let auth = Pubkey::new_unique().to_bytes();
         let other = Pubkey::new_unique();
-        let (ok, refused) = (Ok(()), Err(pinocchio::program_error::ProgramError::from(VaultError::UnsafeMint)));
+        let (ok, refused) = (Ok(()), Err(pinocchio::error::ProgramError::from(VaultError::UnsafeMint)));
         // check_mint_2022 itself, on crafted mint bytes: (as the input mint, as the output mint).
         let both = |exts: &[(u16, Vec<u8>)]| (check_mint_2022(&mint_2022_data(exts), &auth, false), check_mint_2022(&mint_2022_data(exts), &auth, true));
         let delegate = |k: &[u8]| vec![(ext::METADATA_POINTER, vec![1; 64]), (ext::PERMANENT_DELEGATE, k.to_vec())];
@@ -3219,7 +4516,7 @@ mod tests {
         let mut e = Env::new();
         e.add_token();
         let f = approved_2022(&mut e, (&held, t22()), (&classic, token_program()));
-        assert_eq!(e.run(&execute_v2_ix(&f, &[], &[])), Err(InstructionError::AccountNotExecutable), "selling it passes the check; the absent program cannot run");
+        assert_eq!(e.run(&execute_v2_ix(&f, &[], &[])), Err(InstructionError::UnsupportedProgramId), "selling it passes the check; the absent program cannot run (Agave 4.x error)");
     }
 
     /// S2. The members' minimum is measured on the escrow, and the escrow then sends the output on to the vault. The
@@ -3228,11 +4525,12 @@ mod tests {
     /// escrow sent. Before the fix this swap went through and left the vault one below the minimum the members signed.
     #[test]
     fn swap_reverts_when_the_vault_receives_less_than_the_escrow_sent() {
-        for (flags, why) in [(0, err(VaultError::OutputShort)), (OUT_NATIVE, err(VaultError::OutputShort)),
-                             // A private output is not measured on the way. What refused the swap before still does: the
-                             // deposit cannot draw the whole output from the vault's account, or the vault ends below
-                             // where it stood.
-                             (OUT_PRIVATE, InstructionError::InsufficientFunds), (OUT_PRIVATE | OUT_NATIVE, err(VaultError::PublicResidual))] {
+        for flags in [OUT_PRIVATE, OUT_PRIVATE | OUT_NATIVE] {
+            let mut e = Env::new();
+            let s = V2::setup(&mut e, flags);
+            assert_eq!(e.propose(ix::PROPOSE_INTENT, 1, &s.payload(&e)), Err(err(VaultError::PrivateOutRetired)), "flags {flags:#06b}");
+        }
+        for flags in [0, OUT_NATIVE] {
             let mut e = Env::new();
             let s = V2::setup(&mut e, flags);
             let payload = s.payload(&e);
@@ -3241,16 +4539,259 @@ mod tests {
             let before = snap(&e);
             // The market pays exactly the minimum (600) into the escrow; the vault would receive 599.
             e.add_stand_in(&token_program());
-            assert_eq!(e.run(&s.trade(&e, 0, 600)), Err(why), "flags {flags:#06b}");
+            assert_eq!(e.run(&s.trade(&e, 0, 600)), Err(err(VaultError::OutputShort)), "flags {flags:#06b}");
             assert_eq!(snap(&e), before, "flags {flags:#06b}: nothing moved, the proposal is still open");
             // The real Token program back in its place: the same swap delivers all 600.
             e.add_token();
             e.run(&s.trade(&e, 0, 600)).unwrap_or_else(|x| panic!("flags {flags:#06b}: {x:?}"));
-            if flags & OUT_PRIVATE == 0 {
-                assert_eq!(s.pub_out(&e), before.2 + 600, "flags {flags:#06b}");
-            } else {
-                assert_eq!((s.pub_out(&e), s.recorded(&e).0), (before.2, 600), "flags {flags:#06b}");
+            assert_eq!(s.pub_out(&e), before.2 + 600, "flags {flags:#06b}");
+        }
+    }
+
+    // ---------------- v4 increment 1: feasibility spike (throwaway, test-only; FEASIBILITY.md) ----------------
+    // Numbers, not production code. v5 instructions do not exist yet: their transactions are built from the byte
+    // counts of design v4 sections 1.7 and 1.8, the v4 ones from this program's real instruction builders.
+    // Run: cargo test spike_ -- --nocapture
+    include!("tests_v5.rs");
+    include!("tests_gov.rs");
+
+    mod spike {
+        use super::*;
+
+        const SIG: usize = wots::w16::SIG_LEN; // 2,144
+        const CU_IX_LEN: usize = 32 + 1 + 1 + 1 + 5; // a legacy SetComputeUnitLimit instruction (key + header + data)
+
+        /// SIMD-0385 v1 transaction (enable_tx_v1, active on mainnet since slot 447,120,000): prefix byte, message,
+        /// fixed signature array. The compute-unit limit rides in the message config.
+        fn v1_size(payer: &Pubkey, ixs: &[Instruction]) -> (usize, usize) {
+            let cfg = solana_message::v1::TransactionConfig::empty().with_compute_unit_limit(1_400_000);
+            let m = solana_message::v1::Message::try_compile_with_config(payer, ixs, solana_hash::Hash::default(), cfg).expect("v1 compiles");
+            (1 + m.size() + 64 * m.header.num_required_signatures as usize, m.account_keys.len())
+        }
+        fn compact(n: usize) -> usize { if n < 0x80 { 1 } else if n < 0x4000 { 2 } else { 3 } }
+        /// Legacy wire size (packet limit 1,232 B), with a SetComputeUnitLimit instruction added.
+        fn legacy_size(payer: &Pubkey, ixs: &[Instruction]) -> usize {
+            let mut keys = vec![*payer];
+            let mut signers = std::collections::BTreeSet::from([*payer]);
+            for ix in ixs {
+                for m in &ix.accounts {
+                    if !keys.contains(&m.pubkey) { keys.push(m.pubkey); }
+                    if m.is_signer { signers.insert(m.pubkey); }
+                }
+                if !keys.contains(&ix.program_id) { keys.push(ix.program_id); }
             }
+            let ns = signers.len();
+            let body: usize = ixs.iter().map(|ix| 1 + compact(ix.accounts.len()) + ix.accounts.len() + compact(ix.data.len()) + ix.data.len()).sum();
+            compact(ns) + 64 * ns + 3 + compact(keys.len() + 1) + 32 * keys.len() + 32 + compact(ixs.len() + 1) + body + CU_IX_LEN
+        }
+        fn report(name: &str, payer: &Pubkey, ixs: &[Instruction]) -> usize {
+            let (v1, n) = v1_size(payer, ixs);
+            println!("SPIKE tx {name}: v1 {v1} B of 4,096 ({n} addresses of 64); legacy {} B of 1,232", legacy_size(payer, ixs));
+            v1
+        }
+        fn data(len: usize) -> Vec<u8> { vec![7u8; len] }
+
+        #[test]
+        fn spike_transaction_sizes() {
+            let mut e = Env::new();
+            e.create(2, 3, 0, &[system_program::id()]);
+            let payer = Pubkey::new_unique();
+            let dest = Pubkey::new_unique();
+            e.propose(ix::PROPOSE_EXEC, 1, &transfer_payload(&e, dest, SOL)).unwrap();
+            let (p, _) = e.pdas(1);
+
+            // v4, real builders (the design's baselines: 2,426 and 2,572 B).
+            let v4_approve = report("v4 Approve (real)", &payer, &[e.approve_ix(1, 0, master(0, 0))]);
+            let msg211 = approve_message(&crate::ID, &e.config.to_bytes(), &e.vault.to_bytes(), e.get(&p).data(), 0, &leaf(0, 1));
+            let v4_retire = report("v4 Retire (real, 211-B message)", &payer, &[e.retire_ix(0, &wots::w16::sign(&master(0, 0), &msg211), &msg211)]);
+
+            // v5 by the design's byte counts (1.7, 1.8).
+            let w = |k: Pubkey| AccountMeta::new(k, false);
+            let approve5 = Instruction::new_with_bytes(pid(), &data(1 + 1 + 32 + SIG), vec![w(e.config), w(p)]);
+            let a5 = report("Approve5 / Veto5 (seat, next, sig)", &payer, &[approve5]);
+            let retire5 = Instruction::new_with_bytes(pid(), &data(1 + 1 + SIG + 245), vec![w(e.config), AccountMeta::new_readonly(p, false)]);
+            let r5 = report("Retire5 (245-B message + 1 witness)", &payer, &[retire5]);
+            let draft = Pubkey::new_unique();
+            let open5 = Instruction::new_with_bytes(pid(), &data(1 + 1 + 32 + SIG + 8), vec![AccountMeta::new(payer, true), w(e.config), w(p), w(draft), AccountMeta::new_readonly(system_program::id(), false)]);
+            let o5 = report("OpenConfig5 (payload in the draft)", &payer, &[open5]);
+            let draft_write = |chunk: usize| Instruction::new_with_bytes(pid(), &data(1 + 12 + chunk), vec![AccountMeta::new(payer, true), AccountMeta::new_readonly(e.config, false), w(draft), AccountMeta::new_readonly(system_program::id(), false)]);
+            let fixed = v1_size(&payer, &[draft_write(0)]).0;
+            let legacy_fixed = legacy_size(&payer, &[draft_write(0)]);
+            println!("SPIKE tx DraftWrite5: largest chunk {} B in v1, {} B in legacy", 4096 - fixed, 1232 - legacy_fixed);
+
+            // Hatch execute: the real tag 7 payload, the target signing (a second signature).
+            let mut g = Env::governance();
+            let target = Pubkey::new_unique();
+            let vault = g.vault;
+            let (_, pd) = throwaway_programdata(&mut g, &vault);
+            let keys = approved_hatch(&mut g, &pd, &target);
+            let mut hatch = g.execute_ix(1, &keys);
+            hatch.accounts[5 + 2].is_signer = true;
+            let h = report("hatch execute (tag 7, target signs)", &payer, &[hatch]);
+
+            // 56-key execute: every committed key distinct, the fixed five, the program id and the fee payer.
+            let keys: Vec<(Pubkey, bool)> = (0..MAX_KEYS).map(|_| (Pubkey::new_unique(), true)).collect();
+            let ex = e.execute_fill_ix(1, &keys, &[]);
+            let (x0, n) = v1_size(&payer, &[ex.clone()]);
+            println!("SPIKE tx 56-key execute: {x0} B with no fill bytes, {n} addresses; room for {} fill bytes", 4096 - x0);
+            assert!(n <= 64);
+
+            assert!([a5, r5, o5, h, x0, v4_approve, v4_retire].iter().all(|&b| b <= 4096));
+        }
+
+        /// Loader behaviour in the pinned runtime with the mainnet feature set, at top level.
+        #[test]
+        fn spike_loader_extend_top_level_and_tag_9() {
+            use solana_loader_v3_interface::instruction as li;
+            let mut e = Env::new();
+            let lk = mollusk_svm::program::loader_keys::LOADER_V3;
+            let (_, la) = mollusk_svm::program::create_keyed_account_for_builtin_program(&lk, "solana_bpf_loader_upgradeable_program");
+            e.acc.insert(lk, AccountSharedData::from(la));
+            let elf = std::fs::read("target/deploy/redacted_pq_vault.so").unwrap();
+            let program = Pubkey::new_unique();
+            let (pd, _) = Pubkey::find_program_address(&[program.as_ref()], &lk);
+            let auth = Pubkey::new_unique();
+            let mut pdd = vec![3u8, 0, 0, 0];
+            pdd.extend_from_slice(&7u64.to_le_bytes());
+            pdd.push(1);
+            pdd.extend_from_slice(auth.as_ref());
+            pdd.extend_from_slice(&elf);
+            let mut pda = AccountSharedData::new(10 * SOL, pdd.len(), &lk);
+            pda.data_as_mut_slice().copy_from_slice(&pdd);
+            e.acc.insert(pd, pda);
+            let mut pa = AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&program));
+            pa.set_lamports(SOL);
+            e.acc.insert(program, pa);
+            let funder = Pubkey::new_unique();
+            e.acc.insert(funder, AccountSharedData::new(10 * SOL, 0, &system_program::id()));
+            e.m.add_program_with_loader_and_elf(&program, &lk, &elf);
+            // (Clock slot stays 0: mollusk's program cache is fixed at slot 0 and the loader's redeploy asserts the
+            // two agree. The ProgramData's deploy slot 7 differs from the clock's, which is all the loader asks.)
+
+            // Plain ExtendProgram (tag 6) at top level: no authority account, anyone pays. The mainnet loader asks for
+            // at least 10,240 more bytes (or up to the maximum size).
+            let small = li::extend_program(&program, Some(&funder), 4096);
+            let r = e.run(&small);
+            println!("SPIKE loader ExtendProgram by 4,096 B: {r:?}");
+            assert_eq!(r, Err(InstructionError::InvalidArgument));
+            let ix6 = li::extend_program(&program, Some(&funder), 10_240);
+            assert_eq!(&ix6.data[..4], &[6, 0, 0, 0]);
+            let before = e.get(&pd).data().len();
+            let r = e.run(&ix6);
+            println!("SPIKE loader ExtendProgram (tag 6) top level, no authority: {r:?}, ProgramData {before} -> {} B, {} CU", e.get(&pd).data().len(), e.cu);
+            assert_eq!(r, Ok(()));
+            assert_eq!(e.get(&pd).data().len(), before + 10_240);
+
+            // ExtendProgramChecked (tag 9): the authority signs.
+            let mut d9 = vec![9u8, 0, 0, 0];
+            d9.extend_from_slice(&10_240u32.to_le_bytes());
+            let ix9 = Instruction::new_with_bytes(lk, &d9, vec![
+                AccountMeta::new(pd, false), AccountMeta::new(program, false), AccountMeta::new_readonly(auth, true),
+                AccountMeta::new_readonly(system_program::id(), false), AccountMeta::new(funder, true)]);
+            e.acc.insert(auth, AccountSharedData::new(SOL, 0, &system_program::id()));
+            let r9 = e.run(&ix9);
+            println!("SPIKE loader ExtendProgramChecked (tag 9) top level, authority signing: {r9:?}");
+            assert_eq!(r9, Err(InstructionError::InvalidInstructionData), "Agave 4.2.2 (and 4.4.1) have no tag 9");
+        }
+
+        /// An Upgrade (tag 3) issued by a vault by CPI, from a buffer the size of this program's real binary.
+        #[test]
+        fn spike_upgrade_by_vault_cpi_from_a_production_size_buffer() {
+            let elf = std::fs::read("target/deploy/redacted_pq_vault.so").unwrap();
+            for grow in [0usize, 100_000] {
+                let mut e = Env::governance();
+                let lk = Pubkey::new_from_array(BPF_LOADER_UPGRADEABLE);
+                let (_, la) = mollusk_svm::program::create_keyed_account_for_builtin_program(&lk, "solana_bpf_loader_upgradeable_program");
+                e.acc.insert(lk, AccountSharedData::from(la));
+                let vault = e.vault;
+                let program = Pubkey::new_unique();
+                let (pd, _) = Pubkey::find_program_address(&[program.as_ref()], &lk);
+                // The new bytes: the real ELF, padded to stand in for a larger v5 binary (an ELF may carry trailing bytes).
+                let mut new_elf = elf.clone();
+                new_elf.resize(elf.len() + grow, 0);
+                let mut pdd = vec![3u8, 0, 0, 0];
+                pdd.extend_from_slice(&7u64.to_le_bytes());
+                pdd.push(1);
+                pdd.extend_from_slice(vault.as_ref());
+                pdd.extend_from_slice(&elf);
+                pdd.resize(45 + new_elf.len(), 0);
+                let mut a = AccountSharedData::new(20 * SOL, pdd.len(), &lk);
+                a.data_as_mut_slice().copy_from_slice(&pdd);
+                e.acc.insert(pd, a);
+                let mut pa = AccountSharedData::from(mollusk_svm::program::create_program_account_loader_v3(&program));
+                pa.set_lamports(SOL);
+                e.acc.insert(program, pa);
+                e.m.add_program_with_loader_and_elf(&program, &lk, &elf);
+                let buffer = Pubkey::new_unique();
+                let mut bd = vec![1u8, 0, 0, 0, 1];
+                bd.extend_from_slice(vault.as_ref());
+                bd.extend_from_slice(&new_elf);
+                let mut b = AccountSharedData::new(20 * SOL, bd.len(), &lk);
+                b.data_as_mut_slice().copy_from_slice(&bd);
+                e.acc.insert(buffer, b);
+                let spill = Pubkey::new_unique();
+                let (rk, ra) = e.m.sysvars.keyed_account_for_rent_sysvar();
+                let (ck, ca) = e.m.sysvars.keyed_account_for_clock_sysvar();
+                e.acc.insert(rk, AccountSharedData::from(ra));
+                e.acc.insert(ck, AccountSharedData::from(ca));
+
+                e.create(2, 3, GOV_MIN_TIME_LOCK_SECS, &[lk]);
+                let keys = [(pd, 1u8), (program, 1), (buffer, 1), (spill, 1), (rk, 0), (ck, 0), (vault, 2), (lk, 0)];
+                let mut p = exec_payload_v3(&keys, &[(7, vec![0, 1, 2, 3, 4, 5, 6], vec![3, 0, 0, 0])], &[], &[], &[]);
+                p[0] = 4;
+                p.push(1);
+                p.push(2);
+                p.extend_from_slice(&solana_nostd_sha256::hash(&new_elf));
+                e.propose(ix::PROPOSE_EXEC, 1, &p).expect("tag 3 by the governance vault");
+                e.approve(1, 0).unwrap();
+                e.approve(1, 1).unwrap();
+                e.now(T0 + GOV_MIN_TIME_LOCK_SECS as i64 + 1);
+                let (ck, ca) = e.m.sysvars.keyed_account_for_clock_sysvar(); // (a passed Clock account is what the program reads)
+                e.acc.insert(ck, AccountSharedData::from(ca));
+                let metas: Vec<(Pubkey, bool)> = keys.iter().map(|(k, f)| (*k, f & 1 != 0)).collect();
+                let ix = e.execute_ix(1, &metas);
+                let r = e.run(&ix);
+                println!("SPIKE upgrade by vault CPI, buffer {} B of program bytes: {r:?}, {} CU", new_elf.len(), e.cu);
+                assert_eq!(r, Ok(()));
+                assert_eq!(&e.get(&pd).data()[45..], &new_elf[..]);
+                assert_eq!(e.get(&buffer).lamports(), 0, "the buffer is drained to the spill account");
+                report(&format!("upgrade execute ({} B buffer)", new_elf.len()), &Pubkey::new_unique(), &[ix]);
+            }
+        }
+
+        /// The real program's once-per-execute work per writable committed key (snapshot, holdings, check_keys, the
+        /// loader rule, post_check, limits): the CU slope of one SOL transfer as writable token keys are added.
+        #[test]
+        fn spike_real_post_check_cost_per_key() {
+            let mut cus = vec![];
+            for n in [0usize, 40] {
+                let mut e = Env::new();
+                e.create(2, 3, 0, &[system_program::id()]);
+                let dest = Pubkey::new_unique();
+                let mint = Pubkey::new_unique();
+                let mut keys = vec![(e.vault, 3u8), (dest, 1), (system_program::id(), 0)];
+                let mut metas = transfer_keys(&e, dest);
+                for _ in 0..n {
+                    let k = Pubkey::new_unique();
+                    e.acc.insert(k, token_account(&mint, &e.vault, 1_000));
+                    keys.push((k, 1));
+                    metas.push((k, true));
+                }
+                // Every key must be used (UnusedKey): the extra token keys ride along as extra accounts of the transfer.
+                let accs: Vec<u8> = [0u8, 1].into_iter().chain(3..3 + n as u8).collect();
+                let p = exec_payload_v3(&keys, &[(2, accs, sol_transfer(SOL))], &[], &[], &[(0, SOL)]);
+                e.propose(ix::PROPOSE_EXEC, 1, &p).expect("propose");
+                e.approve(1, 0).unwrap();
+                e.approve(1, 1).unwrap();
+                e.run(&e.execute_ix(1, &metas)).expect("execute");
+                cus.push(e.cu);
+            }
+            println!("SPIKE real execute: {} CU with 0 extra token keys, {} CU with 40 (per key {} CU: all once-per-execute checks plus passing it to the CPI)", cus[0], cus[1], (cus[1] - cus[0]) / 40);
         }
     }
 }
+
+    };
+}
+rent_suite!(tests, 6_960, 2.0);
+rent_suite!(tests_live, 2_575, 1.0);

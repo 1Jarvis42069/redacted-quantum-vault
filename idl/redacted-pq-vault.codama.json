@@ -1,0 +1,5843 @@
+{
+  "kind": "rootNode",
+  "standard": "codama",
+  "version": "1.0.0",
+  "program": {
+    "kind": "programNode",
+    "name": "redactedPqVault",
+    "publicKey": "71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK",
+    "version": "6.0.0",
+    "origin": "handPacked",
+    "docs": [
+      "Redacted Post-Quantum Multisig Vault (V6) — Codama IDL with sRFC 39 Clear Signing display metadata.",
+      "Program ID: 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK (src/lib.rs:28-33).",
+      "Specs cited: sRFC 39 (https://github.com/solana-foundation/SRFCs/discussions/4) and Codama spec (https://github.com/codama-idl/spec).",
+      "Built against reviewer-v6 ce03cfb (D2 guard is the vault creator's choice; veto covers the wait). D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it)."
+    ],
+    "accounts": [],
+    "instructions": [
+      {
+        "kind": "instructionNode",
+        "name": "approve",
+        "docs": [
+          "Legacy v4 Approve (tag 5). Parser: src/instructions/approve.rs:29-38.",
+          "Layout: [tag=5:u8][seat:u8][nextLink:32B][wotsSignature:2144B]. Total 2178 bytes."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Approve Vault Proposal",
+          "interpolatedIntent": "Approve the open proposal on vault {config} as seat {seat}. Its content is not shown here: check it in the app first. Once approved it runs after the vault's time lock."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4 layout, 1088 B)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Active proposal PDA [config, nonce]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (5), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 5
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "seat",
+            "docs": [
+              "Member seat index (0..7). src/instructions/approve.rs:36."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Seat",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nextLink",
+            "docs": [
+              "Member's next WOTS hash-chain link (32 B). src/instructions/approve.rs:37."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 32,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Next Key Link",
+              "formatter": {
+                "kind": "stringFormatterNode",
+                "encoding": "hex",
+                "slice": {
+                  "kind": "BoundedSlice",
+                  "start": 0,
+                  "end": 8
+                }
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "wotsSignature",
+            "docs": [
+              "Checksummed WOTS-w16 signature (67 x 32 = 2144 B). src/instructions/approve.rs:38."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 2144,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "WOTS Signature",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "cancel",
+        "docs": [
+          "Legacy v4 Cancel (tag 8). Parser: src/instructions/cancel.rs:21-29.",
+          "Layout: [tag=8:u8][nonce:u64]. Total 9 bytes. Optional 5th account: listed proposer signer (cases Z/S)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Cancel Vault Proposal",
+          "interpolatedIntent": "Cancel proposal #{nonce} on vault {config}. Nothing in it will run. Its rent goes to {rentRecipient}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Open proposal PDA to close."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposal buffer PDA to close."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Original proposer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (8), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 8
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Proposal nonce to cancel. src/instructions/cancel.rs:29."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": true,
+            "isWritable": false,
+            "docs": [
+              "Optional listed proposer signer for cases Z and S (src/instructions/cancel.rs:50)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "proposerSigner"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "never"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "proposeExec",
+        "docs": [
+          "Legacy v4 ProposeExec (tag 11). Parser: src/instructions/propose.rs:69-87.",
+          "Layout: [tag=11:u8][nonce:u64][validUntil:i64][payloadLen:u32][flags:u8][inlinePayload:remainder]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Propose Vault Action",
+          "interpolatedIntent": "Propose action #{nonce} on vault {config}, open until {validUntil}. Its steps are uploaded data, not shown here. After approval it waits the vault's time lock."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Listed proposer paying PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New proposal PDA [config, nonce]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New buffer PDA [config, nonce, 'buf']."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (11), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 11
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Next sequential proposal nonce. src/instructions/propose.rs:83."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "validUntil",
+            "docs": [
+              "Unix expiry timestamp (seconds). src/instructions/propose.rs:84."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "i64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Expires",
+              "formatter": {
+                "kind": "dateTimeFormatterNode",
+                "ticksPerSecond": 1
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "payloadLen",
+            "docs": [
+              "Total payload byte length (1..=10200). src/instructions/propose.rs:85."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload Bytes",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "flags",
+            "docs": [
+              "Bit 0 = finalize immediately. src/instructions/propose.rs:86."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Flags",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "inlinePayload",
+            "docs": [
+              "Initial payload bytes (up to payloadLen). src/instructions/propose.rs:87."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), read-only, as the last account, when this instruction finalizes a proposal of the governance vault (src/instructions/gov.rs split_gov, recognised by its address). Finalize reads it to tell whether this vault is the governance vault now: without it a governance-only step (a loader Upgrade, a move of the vault program's key, SetGovernance 37) is refused at finalize. Any other proposal needs no pointer."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "governancePointer"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "appendChunk",
+        "docs": [
+          "Legacy v4 AppendChunk (tag 12). Parser: src/instructions/propose.rs:183-192.",
+          "Layout: [tag=12:u8][flags:u8][offset:u32][chunk:remainder]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Upload Proposal Data",
+          "interpolatedIntent": "Upload part of proposal {proposal} at byte {offset} on vault {config}. Moves no funds. This data is not shown here: check the full proposal in the app."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": false,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Proposal's original proposer."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Uploading proposal PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposal buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (12), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 12
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "flags",
+            "docs": [
+              "Bit 0 = finalize after append. src/instructions/propose.rs:190."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Flags",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "offset",
+            "docs": [
+              "Byte offset in buffer (must equal written). src/instructions/propose.rs:191."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Offset",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "chunk",
+            "docs": [
+              "Payload chunk bytes (non-empty). src/instructions/propose.rs:192."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Chunk",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), read-only, as the last account, when this instruction finalizes a proposal of the governance vault (src/instructions/gov.rs split_gov, recognised by its address). Finalize reads it to tell whether this vault is the governance vault now: without it a governance-only step (a loader Upgrade, a move of the vault program's key, SetGovernance 37) is refused at finalize. Any other proposal needs no pointer."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "governancePointer"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "finalize",
+        "docs": [
+          "Legacy v4 Finalize (tag 13). Parser: src/instructions/propose.rs:231-245.",
+          "Layout: [tag=13:u8]. Total 1 byte."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Freeze Vault Proposal",
+          "interpolatedIntent": "Freeze proposal {proposal} on vault {config} so members can approve it. Moves no funds."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": false,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Proposal's original proposer."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Uploading proposal PDA to freeze."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Complete proposal buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (13), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 13
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), read-only, as the last account, when this instruction finalizes a proposal of the governance vault (src/instructions/gov.rs split_gov, recognised by its address). Finalize reads it to tell whether this vault is the governance vault now: without it a governance-only step (a loader Upgrade, a move of the vault program's key, SetGovernance 37) is refused at finalize. Any other proposal needs no pointer."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "governancePointer"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "executeExec",
+        "docs": [
+          "Legacy v4 ExecuteExec (tag 14). Parser: src/instructions/execute.rs:1277-1287.",
+          "Layout: [tag=14:u8][nonce:u64][fillBytes:remainder]. Remaining accounts: committed CPI keys, then, when they include the program loader, the governance pointer (read-only) last: a loader step only the governance vault may make is checked against it at execute too (V7 r4, a proposal finalized before the pointer moved is refused, NotGovernance 84)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Run Vault Proposal",
+          "interpolatedIntent": "Run approved proposal #{nonce} from vault {vault}. Its steps (payments, authority changes) are not shown here. Rent goes to {rentRecipient}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Approved proposal PDA to execute and close."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposal buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vault",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault PDA holding SOL and token authority.",
+              "Read-only in this slot: it names the vault (the program checks its address). A step that moves the vault's own SOL lists the same key among the committed keys as writable, and the transaction marks it writable from there."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Original proposer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (14), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 14
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Proposal nonce to execute. src/instructions/execute.rs:1287."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "fillBytes",
+            "docs": [
+              "Executor-supplied fill bytes. Accepted only as a Token or Token-2022 Burn (tag 8) or BurnChecked (tag 15) amount. The burn source must be a vault token account (else FillDenied), so the signed spend limit bounds the amount. A Rings open range is FillDenied."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Fill Bytes",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": true,
+            "docs": [
+              "Committed CPI accounts in payload key-table order (src/instructions/execute.rs:1282)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "committedKeys"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "withAdditionalMetadata"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "proposeConfig",
+        "docs": [
+          "Legacy v4 ProposeConfig (tag 15). Parser: src/instructions/propose.rs:69-87.",
+          "Layout: [tag=15:u8][nonce:u64][validUntil:i64][payloadLen:u32][flags:u8][inlinePayload:remainder]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Propose Vault Settings Change",
+          "interpolatedIntent": "Propose settings change #{nonce} on vault {config}, open until {validUntil}. Not shown here: it can replace members, thresholds and the time lock. After approval it waits the time lock."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Listed proposer paying PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New proposal PDA [config, nonce]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New buffer PDA [config, nonce, 'buf']."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (15), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 15
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Next sequential proposal nonce. src/instructions/propose.rs:83."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "validUntil",
+            "docs": [
+              "Unix expiry timestamp (seconds). src/instructions/propose.rs:84."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "i64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Expires",
+              "formatter": {
+                "kind": "dateTimeFormatterNode",
+                "ticksPerSecond": 1
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "payloadLen",
+            "docs": [
+              "Total ConfigChange payload length. src/instructions/propose.rs:85."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload Bytes",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "flags",
+            "docs": [
+              "Bit 0 = finalize immediately. src/instructions/propose.rs:86."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Flags",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "inlinePayload",
+            "docs": [
+              "Initial ConfigChange bytes. src/instructions/propose.rs:87."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "executeConfig",
+        "docs": [
+          "Legacy v4 ExecuteConfig (tag 16). Parser: src/instructions/execute.rs:1360-1365.",
+          "Layout: [tag=16:u8][nonce:u64]. Total 9 bytes. Migration (0x80) adds 2 remaining accounts: payer (signer, w) and System program."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Apply Vault Settings Change",
+          "interpolatedIntent": "Apply approved settings change #{nonce} to vault {config}. It can replace members, thresholds and the time lock. The change is not shown here. Rent goes to {rentRecipient}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4, or resized to v5 on migration)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Approved config proposal PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "ConfigChange buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Original proposer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (16), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 16
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Config proposal nonce. src/instructions/execute.rs:1364."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": true,
+            "docs": [
+              "Optional [payer (w,s), system_program] when migrating v4 -> v5 (src/instructions/execute.rs:1378)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "migrationAccounts"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "withAdditionalMetadata"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "proposeIntent",
+        "docs": [
+          "Legacy v4 ProposeIntent (tag 17). Parser: src/instructions/propose.rs:69-87.",
+          "Layout: [tag=17:u8][nonce:u64][validUntil:i64][payloadLen:u32][flags:u8][inlinePayload:remainder]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Propose Vault Swap",
+          "interpolatedIntent": "Propose swap #{nonce} on vault {config}, open until {validUntil}. The tokens and amounts are uploaded data, not shown here."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Listed proposer paying PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New proposal PDA [config, nonce]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New buffer PDA [config, nonce, 'buf']."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (17), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 17
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Next sequential proposal nonce. src/instructions/propose.rs:83."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "validUntil",
+            "docs": [
+              "Unix expiry timestamp (seconds). src/instructions/propose.rs:84."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "i64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Expires",
+              "formatter": {
+                "kind": "dateTimeFormatterNode",
+                "ticksPerSecond": 1
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "payloadLen",
+            "docs": [
+              "Total Intent payload length. src/instructions/propose.rs:85."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload Bytes",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "flags",
+            "docs": [
+              "Bit 0 = finalize immediately. src/instructions/propose.rs:86."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Flags",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "inlinePayload",
+            "docs": [
+              "Initial Intent bytes. src/instructions/propose.rs:87."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "executeIntent",
+        "docs": [
+          "Legacy v4 ExecuteIntent (tag 18). Parser: src/instructions/swap.rs:130,223-234,279-317.",
+          "Layout: [tag=18:u8][nonce:u64][execMinOut:u64][routePayload:remainder]. v1 routePayload is n_ix + route ixs. v2 routePayload is fill_len:u16 (must be 0) + n_ix + route ixs. Flag bits 4 and 8 on the signed intent are PrivateInRetired (81) and PrivateOutRetired (82)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Execute Vault Swap",
+          "interpolatedIntent": "Execute approved swap #{nonce} from vault {vault}: receive at least {execMinOut} into {vaultOut}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Approved intent proposal PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Intent buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vault",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault PDA.",
+              "Read-only in this slot: it names the vault (the program checks its address). A step that moves the vault's own SOL lists the same key among the committed keys as writable, and the transaction marks it writable from there."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "swapAuthority",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Per-intent swap authority PDA [config, nonce, 'swap']."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Swap Authority",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vaultIn",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault input token account (or vault PDA if native SOL)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "From Account"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vaultOut",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault output token account (or vault PDA if native SOL)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Destination"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "escrowIn",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Escrow input token account."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Escrow In",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "escrowOut",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Escrow output token account."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Escrow Out",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "inMint",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Input token mint."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Input Mint"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "outMint",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Output token mint."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Output Mint"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "inTokenProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Input token program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "outTokenProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Output token program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (18), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 18
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Swap intent proposal nonce. src/instructions/swap.rs:181."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "execMinOut",
+            "docs": [
+              "Executor's minimum output amount (must be >= signed min_out). src/instructions/swap.rs:182."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Min Output",
+              "formatter": {
+                "kind": "amountFormatterNode",
+                "token": "outMint"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "routePayload",
+            "docs": [
+              "v1: n_ix + route instructions. v2: fill_len:u16 (must be 0; a nonempty fill is MalformedData) then n_ix + route instructions. src/instructions/swap.rs:223-234,279-317."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Route Data",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": true,
+            "docs": [
+              "Router and route accounts after the 14 fixed accounts (src/instructions/swap.rs:10-13). The Rings pre block and deposit template are retired."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "routeAccounts"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "retire",
+        "docs": [
+          "Legacy v4 Retire (tag 19). Parser: src/instructions/retire.rs:23-35.",
+          "Layout: [tag=19:u8][seat:u8][wotsSignature:2144B][signedMessage:211B]. Total 2357 bytes."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Retire Unused Key",
+          "interpolatedIntent": "Retire the unused post-quantum key of seat {seat} on vault {config}. Moves no funds."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (19), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 19
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "seat",
+            "docs": [
+              "Member seat index (0..7). src/instructions/retire.rs:32."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Seat",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "wotsSignature",
+            "docs": [
+              "Checksummed WOTS-w16 signature (2144 B). src/instructions/retire.rs:33."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 2144,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "WOTS Signature",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "signedMessage",
+            "docs": [
+              "Exact 211-byte legacy approval message. src/instructions/retire.rs:34."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 211,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Signed Message",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Optional currently open proposal PDA to distinguish from retired message (src/instructions/retire.rs:26)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "openProposal"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "proposeConfigAsMember",
+        "docs": [
+          "Legacy v4 ProposeConfigAsMember (tag 20). Parser: src/lib.rs:181-188, src/instructions/propose.rs:69-87, src/instructions/approve.rs:29-38.",
+          "Layout: [tag=20:u8][seat:u8][nextLink:32B][wotsSignature:2144B][nonce:u64][validUntil:i64][payloadLen:u32][flags:u8][inlinePayload:remainder]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Open Vault Settings Change",
+          "interpolatedIntent": "As seat {seat}, open and approve settings change #{nonce} on vault {config}, open until {validUntil}. Not shown here: it can replace members, thresholds and the time lock."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "payer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Any fee payer funding proposal and buffer PDAs."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Fee Payer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v4)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New proposal PDA [config, nonce]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New buffer PDA [config, nonce, 'buf']."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (20), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 20
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "seat",
+            "docs": [
+              "Opening member seat index (0..7). src/lib.rs:182, approve.rs:36."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Seat",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nextLink",
+            "docs": [
+              "Member's next WOTS link (32 B). src/instructions/approve.rs:37."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 32,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Next Key Link",
+              "formatter": {
+                "kind": "stringFormatterNode",
+                "encoding": "hex",
+                "slice": {
+                  "kind": "BoundedSlice",
+                  "start": 0,
+                  "end": 8
+                }
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "wotsSignature",
+            "docs": [
+              "Checksummed WOTS-w16 opening signature (2144 B). src/instructions/approve.rs:38."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 2144,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "WOTS Signature",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "Next sequential proposal nonce. src/instructions/propose.rs:83."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "validUntil",
+            "docs": [
+              "Unix expiry timestamp (seconds). src/instructions/propose.rs:84."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "i64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Expires",
+              "formatter": {
+                "kind": "dateTimeFormatterNode",
+                "ticksPerSecond": 1
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "payloadLen",
+            "docs": [
+              "Total ConfigChange payload length. src/instructions/propose.rs:85."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload Bytes",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "flags",
+            "docs": [
+              "Bit 0 = finalize immediately (required). src/instructions/propose.rs:86."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Flags",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "inlinePayload",
+            "docs": [
+              "ConfigChange payload bytes. src/instructions/propose.rs:87."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": true,
+            "docs": [
+              "Optional 3 writable accounts [oldProposal, oldBuffer, oldProposer] replacing an unapproved open proposal (src/lib.rs:183)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "replacedProposalAccounts"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "withAdditionalMetadata"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "propose5",
+        "docs": [
+          "V6 Propose5 (tag 21). Parser: src/instructions/propose5.rs:29-41.",
+          "Layout: [tag=21:u8][proposalKind:u8][proposalIndex:u64][validUntil:i64][payloadLen:u32][flags:u8][inlinePayload:remainder]. D2 guard (config offset 4728 u32 guardSecs, 4732 u8 flags; 0 = off, the vault's lock only): with it on, an exec that moves an authority (upgradeable loader, token SetAuthority, Token-2022 extension instructions unless flags bit 0 exempts them, stake Authorize, or signed by the issuer) waits max(vault lock, guardSecs) after quorum, and so does every settings change except one that only raises the guard; validUntil must cover that wait plus 3600 s (else BadValidity). Freeze 2 V1: a hatch (upgradeable loader SetAuthorityChecked, tag 7, on a ProgramData that is not this program's own) waits at least 86400 s with the guard on or off, and validUntil must cover that wait plus 3600 s too.",
+          "D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it).",
+          "V7 r4 (DESIGN-HANDOVER-SIMPLE.md): a key move to another vault of this program (upgradeable loader SetAuthority, tag 4, with the receiving vault's settings account as account 3) waits this vault's own time lock and authority guard, with no 24 h floor; the receiving vault does not sign or accept. Only the governance vault may move the vault program's own key."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Propose Vault Action",
+          "interpolatedIntent": "Propose {proposalKind} #{proposalIndex} on vault {config}, open until {validUntil}. Content is uploaded data, not shown here. If the vault's authority guard is on, a step that moves an authority waits the guard after approval. Handing a program's upgrade key to an outside wallet (loader tag 7) waits at least 24 h, guard on or off; moving it to another vault of this program (loader tag 4) waits this vault's own time lock and authority guard."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Listed proposer paying PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5 layout, 5120 B)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New proposal PDA [config, proposalIndex]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New buffer PDA [config, proposalIndex, 'buf']."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (21), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 21
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "proposalKind",
+            "docs": [
+              "0=Execute (KIND_EXEC), 2=Swap (KIND_INTENT). src/instructions/propose5.rs:36,42."
+            ],
+            "type": {
+              "kind": "definedTypeLinkNode",
+              "name": "proposalKind"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Type"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "proposalIndex",
+            "docs": [
+              "Next sequential queue index (without LANE_BIT). src/instructions/propose5.rs:37,55."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "validUntil",
+            "docs": [
+              "Unix expiry timestamp (seconds). src/instructions/propose5.rs:38."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "i64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Expires",
+              "formatter": {
+                "kind": "dateTimeFormatterNode",
+                "ticksPerSecond": 1
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "payloadLen",
+            "docs": [
+              "Total payload byte length (1..=10200). src/instructions/propose5.rs:39."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload Bytes",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "flags",
+            "docs": [
+              "Bit 0 = finalize immediately. src/instructions/propose5.rs:40."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Flags",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "inlinePayload",
+            "docs": [
+              "Initial payload bytes (up to payloadLen). src/instructions/propose5.rs:41."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Payload",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), read-only, as the last account, when this instruction finalizes a proposal of the governance vault (src/instructions/gov.rs split_gov, recognised by its address). Finalize reads it to tell whether this vault is the governance vault now: without it a governance-only step (a loader Upgrade, a move of the vault program's key, SetGovernance 37) is refused at finalize. Any other proposal needs no pointer."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "governancePointer"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "append5",
+        "docs": [
+          "V6 Append5 (tag 22). Parser: src/instructions/propose5.rs:145-154.",
+          "Layout: [tag=22:u8][flags:u8][offset:u32][chunk:remainder]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Upload Proposal Data",
+          "interpolatedIntent": "Upload part of proposal {proposal} at byte {offset} on vault {config}. Moves no funds. This data is not shown here: check the full proposal in the app."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": false,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Proposal's original proposer."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Uploading proposal PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposal buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (22), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 22
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "flags",
+            "docs": [
+              "Bit 0 = finalize immediately after chunk. src/instructions/propose5.rs:152."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Flags",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "offset",
+            "docs": [
+              "Byte offset in buffer (must equal written). src/instructions/propose5.rs:153."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Offset",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "chunk",
+            "docs": [
+              "Payload chunk bytes (non-empty). src/instructions/propose5.rs:154."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Chunk",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), read-only, as the last account, when this instruction finalizes a proposal of the governance vault (src/instructions/gov.rs split_gov, recognised by its address). Finalize reads it to tell whether this vault is the governance vault now: without it a governance-only step (a loader Upgrade, a move of the vault program's key, SetGovernance 37) is refused at finalize. Any other proposal needs no pointer."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "governancePointer"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "finalize5",
+        "docs": [
+          "V6 Finalize5 (tag 23). Parser: src/instructions/propose5.rs:188-199.",
+          "Layout: [tag=23:u8]. Total 1 byte. D2 guard (config offset 4728 u32 guardSecs, 4732 u8 flags; 0 = off, the vault's lock only): with it on, an exec that moves an authority (upgradeable loader, token SetAuthority, Token-2022 extension instructions unless flags bit 0 exempts them, stake Authorize, or signed by the issuer) waits max(vault lock, guardSecs) after quorum, and so does every settings change except one that only raises the guard; validUntil must cover that wait plus 3600 s (else BadValidity). Freeze 2 V1: a hatch (upgradeable loader SetAuthorityChecked, tag 7, on a ProgramData that is not this program's own) waits at least 86400 s with the guard on or off, and validUntil must cover that wait plus 3600 s too.",
+          "D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it).",
+          "V7 r4 (DESIGN-HANDOVER-SIMPLE.md): a key move to another vault of this program (upgradeable loader SetAuthority, tag 4, with the receiving vault's settings account as account 3) waits this vault's own time lock and authority guard, with no 24 h floor; the receiving vault does not sign or accept. Only the governance vault may move the vault program's own key."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Freeze Vault Proposal",
+          "interpolatedIntent": "Freeze proposal {proposal} on vault {config} so members can approve it. Moves no funds. With the authority guard on, a step that moves an authority (upgrade, token, stake or issuer authority) waits the guard after approval. Handing a program's upgrade key to an outside wallet (loader tag 7) waits at least 24 h, guard on or off; moving it to another vault of this program (loader tag 4) waits this vault's own time lock and authority guard."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposer",
+            "isWritable": false,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Proposal's original proposer."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Uploading proposal PDA to freeze and classify."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Complete proposal buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (23), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 23
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), read-only, as the last account, when this instruction finalizes a proposal of the governance vault (src/instructions/gov.rs split_gov, recognised by its address). Finalize reads it to tell whether this vault is the governance vault now: without it a governance-only step (a loader Upgrade, a move of the vault program's key, SetGovernance 37) is refused at finalize. Any other proposal needs no pointer."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "governancePointer"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "approve5",
+        "docs": [
+          "V6 Approve5 (tag 24). Parser: src/instructions/approve5.rs:15-24.",
+          "Layout: [tag=24:u8][seat:u8][nextLink:32B][wotsSignature:2144B]. Total 2178 bytes.",
+          "D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Approve Vault Proposal",
+          "interpolatedIntent": "Approve proposal {proposal} on vault {config} as seat {seat}. Its content is not shown here: check it in the app first. Once approved it runs after its wait: the time lock, or the authority guard for authority moves and settings changes. Handing a program's upgrade key to an outside wallet waits at least 24 h; moving it to another vault of this program (loader tag 4) waits this vault's own time lock and authority guard."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Active proposal PDA to approve."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (24), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 24
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "seat",
+            "docs": [
+              "Member or agent seat index (0..7). src/instructions/approve5.rs:22."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Seat",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nextLink",
+            "docs": [
+              "Seat's next WOTS hash-chain link (32 B). src/instructions/approve5.rs:23."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 32,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Next Key Link",
+              "formatter": {
+                "kind": "stringFormatterNode",
+                "encoding": "hex",
+                "slice": {
+                  "kind": "BoundedSlice",
+                  "start": 0,
+                  "end": 8
+                }
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "wotsSignature",
+            "docs": [
+              "Checksummed WOTS-w16 signature over v6 vote message (2144 B). src/instructions/approve5.rs:24."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 2144,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "WOTS Signature",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "veto5",
+        "docs": [
+          "V6 Veto5 (tag 25). Parser: src/instructions/veto5.rs:19-28.",
+          "Layout: [tag=25:u8][seat:u8][nextLink:32B][wotsSignature:2144B]. Total 2178 bytes.",
+          "D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Veto Vault Proposal",
+          "interpolatedIntent": "Veto proposal {proposal} on vault {config} as seat {seat}. A veto counts only during the proposal's wait after approval, including an authority-guard wait and the 24 h wait of an upgrade key handover to an outside wallet."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Active timelocked proposal PDA to veto."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (25), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 25
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "seat",
+            "docs": [
+              "Counting vetoer seat index (0..7). src/instructions/veto5.rs:26."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Seat",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nextLink",
+            "docs": [
+              "Seat's next WOTS hash-chain link (32 B). src/instructions/veto5.rs:27."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 32,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Next Key Link",
+              "formatter": {
+                "kind": "stringFormatterNode",
+                "encoding": "hex",
+                "slice": {
+                  "kind": "BoundedSlice",
+                  "start": 0,
+                  "end": 8
+                }
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "wotsSignature",
+            "docs": [
+              "Checksummed WOTS-w16 veto signature (2144 B). src/instructions/veto5.rs:28."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 2144,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "WOTS Signature",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "openConfig5",
+        "docs": [
+          "V6 OpenConfig5 (tag 26). Parser: src/instructions/lane5.rs:115-126.",
+          "Layout: [tag=26:u8][seat:u8][nextLink:32B][wotsSignature:2144B][validUntil:i64][draftId:u32]. Total 2190 bytes. D2 guard (config offset 4728 u32 guardSecs, 4732 u8 flags; 0 = off, the vault's lock only): with it on, an exec that moves an authority (upgradeable loader, token SetAuthority, Token-2022 extension instructions unless flags bit 0 exempts them, stake Authorize, or signed by the issuer) waits max(vault lock, guardSecs) after quorum, and so does every settings change except one that only raises the guard; validUntil must cover that wait plus 3600 s (else BadValidity). Freeze 2 V1: a hatch (upgradeable loader SetAuthorityChecked, tag 7, on a ProgramData that is not this program's own) waits at least 86400 s with the guard on or off, and validUntil must cover that wait plus 3600 s too.",
+          "D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Open Vault Settings Change",
+          "interpolatedIntent": "As seat {seat}, open settings change from draft #{draftId} on vault {config}, open until {validUntil}. Not shown here: it can replace members and thresholds, lower the time lock, or lower or turn off the authority guard. Lowering or turning off the guard still waits the current guard."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "payer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Draft payer funding the new lane proposal PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Fee Payer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New lane proposal PDA [config, LANE_BIT | (last_lane + 1)]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "draft",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Draft PDA [config, 'draft', payer, draftId] bound as proposal buffer."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Draft",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (26), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 26
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "seat",
+            "docs": [
+              "Human member seat index (0..7). src/instructions/lane5.rs:122."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Seat",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nextLink",
+            "docs": [
+              "Seat's next WOTS hash-chain link (32 B). src/instructions/lane5.rs:123."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 32,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Next Key Link",
+              "formatter": {
+                "kind": "stringFormatterNode",
+                "encoding": "hex",
+                "slice": {
+                  "kind": "BoundedSlice",
+                  "start": 0,
+                  "end": 8
+                }
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "wotsSignature",
+            "docs": [
+              "Checksummed WOTS-w16 OPEN_CONFIG signature (2144 B). src/instructions/lane5.rs:124."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 2144,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "WOTS Signature",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "validUntil",
+            "docs": [
+              "Unix expiry timestamp (seconds). src/instructions/lane5.rs:125."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "i64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Expires",
+              "formatter": {
+                "kind": "dateTimeFormatterNode",
+                "ticksPerSecond": 1
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "draftId",
+            "docs": [
+              "Draft identifier matching draft PDA seed. src/instructions/lane5.rs:126."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Draft #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "executeExec5",
+        "docs": [
+          "V6 ExecuteExec5 (tag 27). Parser: src/instructions/execute5.rs:266-275.",
+          "Layout: [tag=27:u8][proposalIndex:u64][fillBytes:remainder]. Remaining accounts: committed CPI keys, then, when they include the program loader, the governance pointer (read-only) last: a loader step only the governance vault may make is checked against it at execute too (V7 r4, a proposal finalized before the pointer moved is refused, NotGovernance 84).",
+          "V7 r4 (DESIGN-HANDOVER-SIMPLE.md): a key move to another vault of this program (upgradeable loader SetAuthority, tag 4, with the receiving vault's settings account as account 3) waits this vault's own time lock and authority guard, with no 24 h floor; the receiving vault does not sign or accept. Only the governance vault may move the vault program's own key."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Run Vault Proposal",
+          "interpolatedIntent": "Run approved proposal #{proposalIndex} from vault {vault}. Its steps (payments, authority changes) are not shown here. If it hands a program's upgrade key to an outside wallet (loader tag 7), that wallet signs this too and so accepts the key; a move to another vault of this program (loader tag 4) needs no signature or acceptance from the receiving vault. Rent goes to {rentRecipient}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Head queue proposal PDA to execute and close."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposal buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vault",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault PDA holding SOL and token authority.",
+              "Read-only in this slot: it names the vault (the program checks its address). A step that moves the vault's own SOL lists the same key among the committed keys as writable, and the transaction marks it writable from there."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Original proposer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (27), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 27
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "proposalIndex",
+            "docs": [
+              "Queue head proposal index. src/instructions/execute5.rs:275."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "fillBytes",
+            "docs": [
+              "Executor-supplied fill bytes. Accepted only as a Token or Token-2022 Burn (tag 8) or BurnChecked (tag 15) amount. The burn source must be a vault token account (else FillDenied), so the signed spend limit bounds the amount. A Rings open range is FillDenied. src/instructions/execute5.rs write_fills."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Fill Bytes",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": true,
+            "docs": [
+              "Committed CPI accounts in payload key-table order (src/instructions/execute5.rs:271)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "committedKeys"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "withAdditionalMetadata"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "executeConfig5",
+        "docs": [
+          "V6 ExecuteConfig5 (tag 28). Parser: src/instructions/lane5.rs:225-232.",
+          "Layout: [tag=28:u8][laneIndex:u64]. Total 9 bytes.",
+          "D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Apply Vault Settings Change",
+          "interpolatedIntent": "Apply approved settings change {laneIndex} to vault {config}. It can change members, thresholds, the time lock and the authority guard, including turning the guard off. It ends every other open proposal. Rent goes to {rentRecipient}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5, updated in place)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Approved lane proposal PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Bound ConfigChange v3 buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Original draft payer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (28), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 28
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "laneIndex",
+            "docs": [
+              "Lane proposal index (with LANE_BIT = 1<<63 set). src/instructions/lane5.rs:232."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Lane Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "executeIntent5",
+        "docs": [
+          "V6 ExecuteIntent5 (tag 29). Parser: src/instructions/swap.rs:130,223-234,279-317.",
+          "Layout: [tag=29:u8][proposalIndex:u64][execMinOut:u64][routePayload:remainder]. v1 routePayload is n_ix + route ixs. v2 routePayload is fill_len:u16 (must be 0) + n_ix + route ixs. Flag bits 4 and 8 on the signed intent are PrivateInRetired (81) and PrivateOutRetired (82)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Execute Vault Swap",
+          "interpolatedIntent": "Execute approved swap #{proposalIndex} from vault {vault}: receive at least {execMinOut} into {vaultOut}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Head queue swap intent proposal PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Swap intent buffer PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vault",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault PDA.",
+              "Read-only in this slot: it names the vault (the program checks its address). A step that moves the vault's own SOL lists the same key among the committed keys as writable, and the transaction marks it writable from there."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "swapAuthority",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Per-intent swap authority PDA [config, proposalIndex, 'swap']."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Swap Authority",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vaultIn",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault input token account (or vault PDA if native SOL)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "From Account"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vaultOut",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault output token account (or vault PDA if native SOL)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Destination"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "escrowIn",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Escrow input token account."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Escrow In",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "escrowOut",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Escrow output token account."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Escrow Out",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "inMint",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Input token mint."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Input Mint"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "outMint",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Output token mint."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Output Mint"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "inTokenProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Input token program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "outTokenProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Output token program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (29), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 29
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "proposalIndex",
+            "docs": [
+              "Queue head swap proposal index. src/instructions/swap.rs:181."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "execMinOut",
+            "docs": [
+              "Executor's minimum output amount (>= signed min_out). src/instructions/swap.rs:182."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Min Output",
+              "formatter": {
+                "kind": "amountFormatterNode",
+                "token": "outMint"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "routePayload",
+            "docs": [
+              "v1: n_ix + route instructions. v2: fill_len:u16 (must be 0; a nonempty fill is MalformedData) then n_ix + route instructions. src/instructions/swap.rs:223-234,279-317."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Route Data",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": true,
+            "docs": [
+              "Router and route accounts after the 14 fixed accounts (src/instructions/swap.rs:10-13). The Rings pre block and deposit template are retired."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "routeAccounts"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "cancel5",
+        "docs": [
+          "V6 Cancel5 (tag 30). Parser: src/instructions/cancel5.rs:44-52.",
+          "Layout: [tag=30:u8][proposalIndex:u64]. Total 9 bytes. Optional 5th account: listed proposer signer (cases Z/S)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Cancel Vault Proposal",
+          "interpolatedIntent": "Cancel proposal #{proposalIndex} on vault {config}. Nothing in it will run. Its rent goes to {rentRecipient}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "proposal",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Queue or lane proposal PDA to close."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Proposal"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "buffer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Proposal buffer PDA to close."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Buffer",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "rentRecipient",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Original proposer receiving closed PDA rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (30), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 30
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "proposalIndex",
+            "docs": [
+              "Queue or lane proposal index to cancel. src/instructions/cancel5.rs:52."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Proposal #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": true,
+            "isWritable": false,
+            "docs": [
+              "Optional listed proposer signer for cases Z and S (src/instructions/cancel5.rs:82)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "proposerSigner"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "never"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "retire5",
+        "docs": [
+          "V6 Retire5 (tag 31). Parser: src/instructions/retire5.rs:128-139.",
+          "Layout: [tag=31:u8][seat:u8][wotsSignature:2144B][signedMessage:211B or 245B]. Total 2357 or 2391 bytes."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Retire Dead Key",
+          "interpolatedIntent": "Retire the dead post-quantum key of seat {seat} on vault {config}. Moves no funds."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (31), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 31
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "seat",
+            "docs": [
+              "Member or agent seat index (0..7). src/instructions/retire5.rs:137."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Seat",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "wotsSignature",
+            "docs": [
+              "Checksummed WOTS-w16 signature (2144 B). src/instructions/retire5.rs:138."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 2144,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "WOTS Signature",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "signedMessage",
+            "docs": [
+              "Exact 211-byte legacy or 245-byte v6 signed vote message. src/instructions/retire5.rs:134,139."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Signed Message",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": true,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "Optional canonical proposal PDA [config, idx] for live-epoch death check (src/instructions/retire5.rs:87,131)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "witnessProposal"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "advance5",
+        "docs": [
+          "V6 Advance5 (tag 32). Parser: src/instructions/cancel5.rs:154-163.",
+          "Layout: [tag=32:u8]. Total 1 byte. Remaining accounts: 1..=20 sequential proposal witness PDAs [config, head + k]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Skip Dead Proposals",
+          "interpolatedIntent": "Skip closed, vetoed, outdated or expired proposals at the head of vault {config}'s queue. Moves no funds."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (32), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 32
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [
+          {
+            "kind": "instructionRemainingAccountsNode",
+            "isOptional": false,
+            "isSigner": false,
+            "isWritable": false,
+            "docs": [
+              "1..=20 sequential proposal PDAs [config, head + k] (src/instructions/cancel5.rs:155,161)."
+            ],
+            "value": {
+              "kind": "argumentValueNode",
+              "name": "witnesses"
+            },
+            "display": {
+              "kind": "remainingAccountsDisplayNode",
+              "skip": "withAdditionalMetadata"
+            }
+          }
+        ],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "createMultisig5",
+        "docs": [
+          "V6 CreateMultisig5 (tag 33). Parser: src/instructions/create5.rs:16-54.",
+          "Layout: [tag=33:u8][multisigId:32B][salt:32B][initialPolicy:remainder (ConfigChange v3 with sections 0x7F, plus optional GUARD 0x80: [guardSecs:u32][flags:u8] after ROLES)].",
+          "D2 authority guard (V6, layout 5 only; layout 4 has none): config offset 4728 u32 guardSecs, 4732 u8 flags (bit 0 exempts Token-2022 extension instructions). 0 = off. Set at CreateMultisig5 (optional SEC_GUARD section 0x80: [guardSecs:u32][flags:u8] after ROLES) or by a settings change. With it on: an exec step that moves an authority waits max(lock, guard) after quorum (set at Finalize5); every settings change waits max(lock, guard) except one that only raises the guard (lock only); a raise ends every open proposal (new epoch, StaleEpoch 70). Veto5 lands anywhere in [quorum, quorum + the proposal's lock), so it covers the guard wait (VetoClosed 74 after it)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Create Post-Quantum Vault",
+          "interpolatedIntent": "Create post-quantum vault {config}; {payer} pays its rent. The members, thresholds, time lock and authority guard (on or off) are in the initial policy, not shown here."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "payer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Creator device paying rent and bound to multisigId = sha256(ID_TAG || payer || salt)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Creator"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "New vault config PDA [multisigId] (5120 B)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (33), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 33
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "multisigId",
+            "docs": [
+              "Vault ID = sha256(ID_TAG || payer || salt) (32 B). src/instructions/create5.rs:26-31."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 32,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Vault ID",
+              "formatter": {
+                "kind": "stringFormatterNode",
+                "encoding": "hex",
+                "slice": {
+                  "kind": "BoundedSlice",
+                  "start": 0,
+                  "end": 8
+                }
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "salt",
+            "docs": [
+              "32-byte creator salt binding multisigId. src/instructions/create5.rs:30."
+            ],
+            "type": {
+              "kind": "fixedSizeTypeNode",
+              "size": 32,
+              "type": {
+                "kind": "bytesTypeNode"
+              }
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Salt",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "initialPolicy",
+            "docs": [
+              "Full ConfigChange v3 bytes with sections 0x7F present; GUARD (0x80) optional, absent = guard off. src/instructions/create5.rs:54."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Initial Policy",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "draftWrite5",
+        "docs": [
+          "V6 DraftWrite5 (tag 34). Parser: src/instructions/lane5.rs:52-60.",
+          "Layout: [tag=34:u8][draftId:u32][offset:u32][totalLen:u32][chunk:remainder]."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Write Settings Draft",
+          "interpolatedIntent": "Write {totalLen}-byte settings draft #{draftId} at byte {offset} for vault {config}; {payer} pays rent. Nothing changes until a member opens it and the vault approves it."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "payer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Draft payer (signer) who owns and funds the draft PDA."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Payer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (v5)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "draft",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Draft PDA [config, 'draft', payer, draftId]."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Draft",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Solana System Program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "skip": "always"
+            },
+            "defaultValue": {
+              "kind": "publicKeyValueNode",
+              "publicKey": "11111111111111111111111111111111"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (34), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 34
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "draftId",
+            "docs": [
+              "Draft identifier seed. src/instructions/lane5.rs:59."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Draft #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "offset",
+            "docs": [
+              "Byte offset inside draft buffer. src/instructions/lane5.rs:59."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Offset",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "totalLen",
+            "docs": [
+              "Total ConfigChange v3 length (1..=10200). src/instructions/lane5.rs:59,65."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Total Bytes",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "chunk",
+            "docs": [
+              "Draft bytes written at offset. src/instructions/lane5.rs:60."
+            ],
+            "type": {
+              "kind": "bytesTypeNode"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Chunk",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "draftClose5",
+        "docs": [
+          "V6 DraftClose5 (tag 35). Parser: src/instructions/lane5.rs:96-113.",
+          "Layout: [tag=35:u8][draftId:u32]. Total 5 bytes."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Close Settings Draft",
+          "interpolatedIntent": "Close settings draft #{draftId} on vault {config}. Its rent goes back to {payer}."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "payer",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "Original draft payer receiving refunded rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Rent Recipient"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Vault config PDA (used only as PDA seed)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "draft",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Unbound draft PDA [config, 'draft', payer, draftId] to close."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Draft",
+              "skip": "withAdditionalMetadata"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (35), dispatched in src/lib.rs:71-102."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 35
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "draftId",
+            "docs": [
+              "Draft identifier seed. src/instructions/lane5.rs:110."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "label": "Draft #",
+              "formatter": {
+                "kind": "rawFormatterNode"
+              }
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "initGovernance",
+        "docs": [
+          "GOV-POINTER InitGovernance (tag 36). src/instructions/gov.rs:78-108.",
+          "Layout: [tag=36:u8]. Total 1 byte. Once: creates the pointer naming {config} and its vault. The signer must be the upgrade authority recorded in this program's ProgramData (else 84 NotGovernance); a second call fails (pointer exists)."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Set the Governance Vault",
+          "interpolatedIntent": "Name vault {config} as the governance vault of this program, once. {authority} must be the program's upgrade authority and pays the pointer's rent. Moves no funds."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "authority",
+            "isWritable": true,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "The upgrade authority in ProgramData; pays rent."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Upgrade Authority"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "governancePointer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), 452 B, type 5 (src/state.rs GOV_POINTER)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Governance Pointer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "programData",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "This program's ProgramData (src/state.rs OWN_PROGRAM_DATA)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "ProgramData",
+              "skip": "withAdditionalMetadata"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "config",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "The layout-5 vault config that becomes governance."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Vault Config"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "systemProgram",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "System program."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "System Program",
+              "skip": "always"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (36), dispatched in src/lib.rs:108-112."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 36
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      },
+      {
+        "kind": "instructionNode",
+        "name": "setGovernance",
+        "docs": [
+          "DESIGN-HANDOVER-SIMPLE.md SetGovernance (tag 37). src/instructions/gov.rs process_set_governance.",
+          "A vault PDA signs only through a call from its own executed proposal (ExecuteExec5 self-call, src/payload.rs gov_op), so this is sent as a step of a layout-5 proposal, never alone.",
+          "Layout: [tag=37:u8]. Total 1 byte. Accounts: 3. The signer must be the vault the pointer names (84 NotGovernance); the new config must be a live layout-5 vault of this program (1, 2, 3); not the current governance (85 HandoverToSelf). Writes the new (config, vault) and zeroes the reserved bytes. No loader call: the upgrade keys move by their own loader SetAuthority (tag 4) steps, before this one. Waits the proposing vault's own time lock and guard (an authority move, src/instructions/propose5.rs moves_authority); no 24 h floor."
+        ],
+        "optionalAccountStrategy": "programId",
+        "display": {
+          "kind": "instructionDisplayNode",
+          "intent": "Set the Governance Vault",
+          "interpolatedIntent": "Make the vault of {newConfig} the governance vault: from then on only its proposals may upgrade the programs or move the vault program's key; the old vault {vault} stops governing. Moves no funds and no keys."
+        },
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "governancePointer",
+            "isWritable": true,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "Governance pointer PDA ['governance'] (GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx), 452 B, type 5 (src/state.rs GOV_POINTER)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Governance Pointer"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "vault",
+            "isWritable": false,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "The governance vault PDA (signer by its proposal)."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "Governance Vault"
+            }
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "newConfig",
+            "isWritable": false,
+            "isSigner": false,
+            "isOptional": false,
+            "docs": [
+              "The new governance vault's layout-5 config (a live vault of this program; its vault is PDA [config, 'vault'])."
+            ],
+            "display": {
+              "kind": "accountDisplayNode",
+              "label": "New Vault Settings"
+            }
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "discriminator",
+            "defaultValueStrategy": "omitted",
+            "docs": [
+              "1-byte hand-packed instruction tag (37), dispatched in src/lib.rs."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u8",
+              "endian": "le"
+            },
+            "defaultValue": {
+              "kind": "numberValueNode",
+              "number": 37
+            },
+            "display": {
+              "kind": "argumentDisplayNode",
+              "skip": "always"
+            }
+          }
+        ],
+        "remainingAccounts": [],
+        "discriminators": [
+          {
+            "kind": "fieldDiscriminatorNode",
+            "name": "discriminator",
+            "offset": 0
+          }
+        ]
+      }
+    ],
+    "definedTypes": [
+      {
+        "kind": "definedTypeNode",
+        "name": "proposalKind",
+        "docs": [
+          "Proposal kind byte (src/state.rs: KIND_EXEC=0, KIND_CONFIG=1, KIND_INTENT=2)."
+        ],
+        "type": {
+          "kind": "enumTypeNode",
+          "size": {
+            "kind": "numberTypeNode",
+            "format": "u8",
+            "endian": "le"
+          },
+          "variants": [
+            {
+              "kind": "enumEmptyVariantTypeNode",
+              "name": "exec",
+              "formatter": {
+                "kind": "enumVariantFormatterNode",
+                "variantLabel": "Execute"
+              }
+            },
+            {
+              "kind": "enumEmptyVariantTypeNode",
+              "name": "config",
+              "formatter": {
+                "kind": "enumVariantFormatterNode",
+                "variantLabel": "Settings"
+              }
+            },
+            {
+              "kind": "enumEmptyVariantTypeNode",
+              "name": "intent",
+              "formatter": {
+                "kind": "enumVariantFormatterNode",
+                "variantLabel": "Swap"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "pdas": [],
+    "errors": [
+      {
+        "kind": "errorNode",
+        "name": "invalidAccountOwner",
+        "code": 1,
+        "message": "InvalidAccountOwner",
+        "docs": [
+          "VaultError::InvalidAccountOwner = 1 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidAccountType",
+        "code": 2,
+        "message": "InvalidAccountType",
+        "docs": [
+          "VaultError::InvalidAccountType = 2 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidPda",
+        "code": 3,
+        "message": "InvalidPda",
+        "docs": [
+          "VaultError::InvalidPda = 3 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "alreadyInitialized",
+        "code": 4,
+        "message": "AlreadyInitialized",
+        "docs": [
+          "VaultError::AlreadyInitialized = 4 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "hybridRemoved",
+        "code": 5,
+        "message": "HybridRemoved",
+        "docs": [
+          "VaultError::HybridRemoved = 5 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidThreshold",
+        "code": 6,
+        "message": "InvalidThreshold",
+        "docs": [
+          "VaultError::InvalidThreshold = 6 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "noMargin",
+        "code": 7,
+        "message": "NoMargin",
+        "docs": [
+          "VaultError::NoMargin = 7 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidMemberSet",
+        "code": 8,
+        "message": "InvalidMemberSet",
+        "docs": [
+          "VaultError::InvalidMemberSet = 8 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "duplicateLeaf",
+        "code": 9,
+        "message": "DuplicateLeaf",
+        "docs": [
+          "VaultError::DuplicateLeaf = 9 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "leafNotFresh",
+        "code": 10,
+        "message": "LeafNotFresh",
+        "docs": [
+          "VaultError::LeafNotFresh = 10 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "unsupportedScheme",
+        "code": 11,
+        "message": "UnsupportedScheme",
+        "docs": [
+          "VaultError::UnsupportedScheme = 11 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidProposers",
+        "code": 12,
+        "message": "InvalidProposers",
+        "docs": [
+          "VaultError::InvalidProposers = 12 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidAllowlist",
+        "code": 13,
+        "message": "InvalidAllowlist",
+        "docs": [
+          "VaultError::InvalidAllowlist = 13 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "deniedProgram",
+        "code": 14,
+        "message": "DeniedProgram",
+        "docs": [
+          "VaultError::DeniedProgram = 14 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "timeLockOutOfRange",
+        "code": 15,
+        "message": "TimeLockOutOfRange",
+        "docs": [
+          "VaultError::TimeLockOutOfRange = 15 (src/error.rs) D2: With the D2 guard: guard above MAX_TIME_LOCK_SECS, an unknown flag bit, or a flag while the guard is off."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notProposer",
+        "code": 16,
+        "message": "NotProposer",
+        "docs": [
+          "VaultError::NotProposer = 16 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "proposalOpen",
+        "code": 17,
+        "message": "ProposalOpen",
+        "docs": [
+          "VaultError::ProposalOpen = 17 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "staleNonce",
+        "code": 18,
+        "message": "StaleNonce",
+        "docs": [
+          "VaultError::StaleNonce = 18 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "badValidity",
+        "code": 19,
+        "message": "BadValidity",
+        "docs": [
+          "VaultError::BadValidity = 19 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "payloadTooLarge",
+        "code": 20,
+        "message": "PayloadTooLarge",
+        "docs": [
+          "VaultError::PayloadTooLarge = 20 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "badOffset",
+        "code": 21,
+        "message": "BadOffset",
+        "docs": [
+          "VaultError::BadOffset = 21 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "alreadyFinalized",
+        "code": 22,
+        "message": "AlreadyFinalized",
+        "docs": [
+          "VaultError::AlreadyFinalized = 22 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notFinalized",
+        "code": 23,
+        "message": "NotFinalized",
+        "docs": [
+          "VaultError::NotFinalized = 23 (src/error.rs) D2: Veto5 before quorum (still uploading or not yet approved) also returns this."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "incomplete",
+        "code": 24,
+        "message": "Incomplete",
+        "docs": [
+          "VaultError::Incomplete = 24 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "malformedPayload",
+        "code": 25,
+        "message": "MalformedPayload",
+        "docs": [
+          "VaultError::MalformedPayload = 25 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "trailingBytes",
+        "code": 26,
+        "message": "TrailingBytes",
+        "docs": [
+          "VaultError::TrailingBytes = 26 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "duplicateKey",
+        "code": 27,
+        "message": "DuplicateKey",
+        "docs": [
+          "VaultError::DuplicateKey = 27 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "unusedKey",
+        "code": 28,
+        "message": "UnusedKey",
+        "docs": [
+          "VaultError::UnusedKey = 28 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "forbiddenKey",
+        "code": 29,
+        "message": "ForbiddenKey",
+        "docs": [
+          "VaultError::ForbiddenKey = 29 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "forbiddenSigner",
+        "code": 30,
+        "message": "ForbiddenSigner",
+        "docs": [
+          "VaultError::ForbiddenSigner = 30 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notAllowlisted",
+        "code": 31,
+        "message": "NotAllowlisted",
+        "docs": [
+          "VaultError::NotAllowlisted = 31 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "loaderDenied",
+        "code": 32,
+        "message": "LoaderDenied",
+        "docs": [
+          "VaultError::LoaderDenied = 32 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "writableProgram",
+        "code": 33,
+        "message": "WritableProgram",
+        "docs": [
+          "VaultError::WritableProgram = 33 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "expired",
+        "code": 34,
+        "message": "Expired",
+        "docs": [
+          "VaultError::Expired = 34 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "badSlot",
+        "code": 35,
+        "message": "BadSlot",
+        "docs": [
+          "VaultError::BadSlot = 35 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "alreadyApproved",
+        "code": 36,
+        "message": "AlreadyApproved",
+        "docs": [
+          "VaultError::AlreadyApproved = 36 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "badSignature",
+        "code": 37,
+        "message": "BadSignature",
+        "docs": [
+          "VaultError::BadSignature = 37 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "nonceMismatch",
+        "code": 38,
+        "message": "NonceMismatch",
+        "docs": [
+          "VaultError::NonceMismatch = 38 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "belowThreshold",
+        "code": 39,
+        "message": "BelowThreshold",
+        "docs": [
+          "VaultError::BelowThreshold = 39 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "timeLocked",
+        "code": 40,
+        "message": "TimeLocked",
+        "docs": [
+          "VaultError::TimeLocked = 40 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "keyMismatch",
+        "code": 41,
+        "message": "KeyMismatch",
+        "docs": [
+          "VaultError::KeyMismatch = 41 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "writableMismatch",
+        "code": 42,
+        "message": "WritableMismatch",
+        "docs": [
+          "VaultError::WritableMismatch = 42 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "wrongRentRecipient",
+        "code": 43,
+        "message": "WrongRentRecipient",
+        "docs": [
+          "VaultError::WrongRentRecipient = 43 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "vaultTampered",
+        "code": 44,
+        "message": "VaultTampered",
+        "docs": [
+          "VaultError::VaultTampered = 44 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "tokenAuthorityChanged",
+        "code": 45,
+        "message": "TokenAuthorityChanged",
+        "docs": [
+          "VaultError::TokenAuthorityChanged = 45 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "stakeAuthorityChanged",
+        "code": 46,
+        "message": "StakeAuthorityChanged",
+        "docs": [
+          "VaultError::StakeAuthorityChanged = 46 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "cancelTooEarly",
+        "code": 47,
+        "message": "CancelTooEarly",
+        "docs": [
+          "VaultError::CancelTooEarly = 47 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "configRentViolation",
+        "code": 48,
+        "message": "ConfigRentViolation",
+        "docs": [
+          "VaultError::ConfigRentViolation = 48 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "retiredInstruction",
+        "code": 49,
+        "message": "RetiredInstruction",
+        "docs": [
+          "VaultError::RetiredInstruction = 49 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "upgradeBufferAuthority",
+        "code": 50,
+        "message": "UpgradeBufferAuthority",
+        "docs": [
+          "VaultError::UpgradeBufferAuthority = 50 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "wrongKind",
+        "code": 51,
+        "message": "WrongKind",
+        "docs": [
+          "VaultError::WrongKind = 51 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "keyCountExceeded",
+        "code": 52,
+        "message": "KeyCountExceeded",
+        "docs": [
+          "VaultError::KeyCountExceeded = 52 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "malformedData",
+        "code": 53,
+        "message": "MalformedData",
+        "docs": [
+          "VaultError::MalformedData = 53 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidFlags",
+        "code": 54,
+        "message": "InvalidFlags",
+        "docs": [
+          "VaultError::InvalidFlags = 54 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "missingSignature",
+        "code": 55,
+        "message": "MissingSignature",
+        "docs": [
+          "VaultError::MissingSignature = 55 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "badIntent",
+        "code": 56,
+        "message": "BadIntent",
+        "docs": [
+          "VaultError::BadIntent = 56 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "slippageExceeded",
+        "code": 57,
+        "message": "SlippageExceeded",
+        "docs": [
+          "VaultError::SlippageExceeded = 57 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "badFill",
+        "code": 58,
+        "message": "BadFill",
+        "docs": [
+          "VaultError::BadFill = 58 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "fillDenied",
+        "code": 59,
+        "message": "FillDenied",
+        "docs": [
+          "VaultError::FillDenied = 59 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notAnApproval",
+        "code": 60,
+        "message": "NotAnApproval",
+        "docs": [
+          "VaultError::NotAnApproval = 60 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "publicResidual",
+        "code": 61,
+        "message": "PublicResidual",
+        "docs": [
+          "VaultError::PublicResidual = 61 (src/error.rs). Retired with the Rings private sides. Discriminant kept. No path returns this."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "unsafeMint",
+        "code": 62,
+        "message": "UnsafeMint",
+        "docs": [
+          "VaultError::UnsafeMint = 62 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "outputShort",
+        "code": 63,
+        "message": "OutputShort",
+        "docs": [
+          "VaultError::OutputShort = 63 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "stillCounts",
+        "code": 64,
+        "message": "StillCounts",
+        "docs": [
+          "VaultError::StillCounts = 64 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notCreator",
+        "code": 65,
+        "message": "NotCreator",
+        "docs": [
+          "VaultError::NotCreator = 65 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "spendLimitExceeded",
+        "code": 66,
+        "message": "SpendLimitExceeded",
+        "docs": [
+          "VaultError::SpendLimitExceeded = 66 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "badLimit",
+        "code": 67,
+        "message": "BadLimit",
+        "docs": [
+          "VaultError::BadLimit = 67 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "confidentialUnsupported",
+        "code": 68,
+        "message": "ConfidentialUnsupported",
+        "docs": [
+          "VaultError::ConfidentialUnsupported = 68 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "upgradeBufferHash",
+        "code": 69,
+        "message": "UpgradeBufferHash",
+        "docs": [
+          "VaultError::UpgradeBufferHash = 69 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "staleEpoch",
+        "code": 70,
+        "message": "StaleEpoch",
+        "docs": [
+          "VaultError::StaleEpoch = 70 (src/error.rs) D2: Also returned to a proposal opened before a settings change executed, including a guard raise."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "declarationExceeded",
+        "code": 71,
+        "message": "DeclarationExceeded",
+        "docs": [
+          "VaultError::DeclarationExceeded = 71 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notHead",
+        "code": 72,
+        "message": "NotHead",
+        "docs": [
+          "VaultError::NotHead = 72 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notResolved",
+        "code": 73,
+        "message": "NotResolved",
+        "docs": [
+          "VaultError::NotResolved = 73 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "vetoClosed",
+        "code": 74,
+        "message": "VetoClosed",
+        "docs": [
+          "VaultError::VetoClosed = 74 (src/error.rs) D2: Veto5 at or after quorum + the proposal's lock (the guard wait included)."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notVetoer",
+        "code": 75,
+        "message": "NotVetoer",
+        "docs": [
+          "VaultError::NotVetoer = 75 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "invalidScope",
+        "code": 76,
+        "message": "InvalidScope",
+        "docs": [
+          "VaultError::InvalidScope = 76 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "agentOutOfScope",
+        "code": 77,
+        "message": "AgentOutOfScope",
+        "docs": [
+          "VaultError::AgentOutOfScope = 77 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "privatePaidElsewhere",
+        "code": 78,
+        "message": "PrivatePaidElsewhere",
+        "docs": [
+          "VaultError::PrivatePaidElsewhere = 78 (src/error.rs). Retired with the Rings IN_PRIVATE pre block. Discriminant kept. No path returns this."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "tokenBatch",
+        "code": 79,
+        "message": "TokenBatch",
+        "docs": [
+          "VaultError::TokenBatch = 79 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "tokenMultisig",
+        "code": 80,
+        "message": "TokenMultisig",
+        "docs": [
+          "VaultError::TokenMultisig = 80 (src/error.rs)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "privateInRetired",
+        "code": 81,
+        "message": "PrivateInRetired",
+        "docs": [
+          "VaultError::PrivateInRetired = 81 (src/error.rs). Intent v2 flag bit 4 (IN_PRIVATE). Checked before bit 8 and before BadIntent, so both retired bits return this."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "privateOutRetired",
+        "code": 82,
+        "message": "PrivateOutRetired",
+        "docs": [
+          "VaultError::PrivateOutRetired = 82 (src/error.rs). Intent v2 flag bit 8 (OUT_PRIVATE). Returned only when bit 4 is clear."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "govPointer",
+        "code": 83,
+        "message": "GovPointer",
+        "docs": [
+          "VaultError::GovPointer = 83 (src/error.rs). Not the governance pointer PDA, or it is malformed."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "notGovernance",
+        "code": 84,
+        "message": "NotGovernance",
+        "docs": [
+          "VaultError::NotGovernance = 84 (src/error.rs). Signer is not the upgrade authority (36), or not the governance vault the pointer names (37)."
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "handoverToSelf",
+        "code": 85,
+        "message": "HandoverToSelf",
+        "docs": [
+          "VaultError::HandoverToSelf = 85 (src/error.rs). SetGovernance (37) to the vault that is governance now. (V7 r3: NoOffer.)"
+        ]
+      },
+      {
+        "kind": "errorNode",
+        "name": "oneHandoverStep",
+        "code": 86,
+        "message": "OneHandoverStep",
+        "docs": [
+          "VaultError::OneHandoverStep = 86 (src/error.rs). V7 r4b: a proposal holds at most one handover or governance step (SetGovernance 37, any loader step, the pool's op 67 shape); refused at the finalize (src/payload.rs validate_policy)."
+        ]
+      }
+    ]
+  },
+  "additionalPrograms": []
+}

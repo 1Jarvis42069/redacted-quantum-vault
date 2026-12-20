@@ -1,0 +1,17 @@
+{
+  "source": "pool/corpus-f3/d0-matrix.json; pool-harness concurrency.rs d0_matrix/load_bundle",
+  "program": "BgBhcaacS7vo3JXBvCYAyJwXa6EoR3UZHUJgD45f3dxh",
+  "row": {
+    "kind": "slope",
+    "bundle": "e-exit",
+    "payer_index": 439762,
+    "session_tries": 17,
+    "stake_tries": 12,
+    "nullifier_tries": 2,
+    "cu": 1365460,
+    "d0": 1323460
+  },
+  "payerHex": "9b7ccff6dfe194b87a351979929e588c626932254c552ef88d518359a6320108",
+  "digestHex": "f2dbb0251e1d889fdd4db669b54da9fa27029e6196360cbb934197e911f6977a",
+  "nullifierHashHex": "65386aa9d3b3334e1f08a9fa20f2ec47dd0dcbc82ee67d8438d83705ead0f410"
+}

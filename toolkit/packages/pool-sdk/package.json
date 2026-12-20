@@ -1,0 +1,25 @@
+{
+  "name": "@redacted-usd/pool-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Client for the hash-based STARK privacy pool: notes, local ciphertext, proof streaming, and a dry-run CLI/MCP. SOL only. 0.0001 SOL per note action.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "bin": {
+    "pool": "./src/cli.ts",
+    "pool-mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.8.0",
+    "@solana/web3.js": "^1.98.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}

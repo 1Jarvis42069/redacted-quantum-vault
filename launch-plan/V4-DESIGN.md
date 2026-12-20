@@ -3,7 +3,7 @@
 > This is a working design document. It refers to internal plans, checklists and scripts that are not published, and parts of it predate the program as deployed: `SECURITY.md` says which. Where it and the code disagree, the code wins.
 
 
-**Status:** design for the dev session (launch checklist item 2), built from the approved plan (A–G), Claude's code check of 2026-11-09, the owner's product spec and the v3 account layouts in AUDIT.md.
+**Status:** design for the dev session (launch checklist item 2), built from the approved plan (A–G), reviewer code check of 2026-11-09, the owner's product spec and the v3 account layouts in AUDIT.md.
 
 **Tags used in this document:**
 - **⚠️ VERIFY-n**: an inference that must be checked against the code or the runtime before it is implemented. Section 9 lists them all.
@@ -225,7 +225,7 @@ Both use one handler; `kind` = 0 for 11 and 1 for 15.
 1. C-CFG.
 2. The proposer signs and is in `config.proposers[..proposer_count]` → `NotProposer`.
 3. `config.open_nonce == 0` → `ProposalOpen`.
-4. `nonce == config.last_nonce + 1` (which also rules out 0) → `StaleNonce`. Changed 2026-11-11 (audit pass 1, fable S1): with "any higher nonce" one proposer device could propose `u64::MAX`, cancel, and leave the vault without a usable nonce for ever.
+4. `nonce == config.last_nonce + 1` (which also rules out 0) → `StaleNonce`. Changed 2026-11-11 (audit pass 1, reviewer S1): with "any higher nonce" one proposer device could propose `u64::MAX`, cancel, and leave the vault without a usable nonce for ever.
 5. `now < valid_until ≤ now + MAX_VALIDITY` and `valid_until ≥ now + time_lock + MIN_EXEC_WINDOW` → `BadValidity`.
 6. `1 ≤ payload_len ≤ MAX_PAYLOAD` and `inline_len ≤ payload_len` → `PayloadTooLarge` / `MalformedData`.
 7. For each slot i: `next_leaves[i] ≠ 0` if and only if `member_mask` bit i is set → `InvalidMemberSet`.
@@ -403,7 +403,7 @@ Three points about scope:
 | Case | Condition | Authority | Timing |
 |---|---|---|---|
 | **E** (expired) | `now > valid_until` | Permissionless | None. The proposal can't execute, so there is nothing to race |
-| **U** (upload abandoned) | `status == UPLOADING` and `now > created_at + UPLOAD_WINDOW` (3,600 s), not expired | Permissionless | None. No key has signed an unfinished upload; it only holds the slot (audit pass 1, grok G9; added 2026-11-11) |
+| **U** (upload abandoned) | `status == UPLOADING` and `now > created_at + UPLOAD_WINDOW` (3,600 s), not expired | Permissionless | None. No key has signed an unfinished upload; it only holds the slot (audit pass 1, reviewer G9; added 2026-11-11) |
 | **Z** (zero) | `count == 0` and not expired (includes UPLOADING inside the upload window) | Account 4 signs and is in `config.proposers`; any listed proposer, so a dead Jarvis can't hold the lock → `NotProposer` | `now ≥ created_at + COUNT0_CANCEL_MIN_AGE` → `CancelTooEarly` |
 | **S** (spent) | `count > 0` and not expired | Listed proposer, as in Z | `anchor = threshold_reached_at ≠ 0 ? threshold_reached_at + time_lock : last_approval_at`; require `now ≥ anchor + CANCEL_DELAY` → `CancelTooEarly` |
 
@@ -542,7 +542,7 @@ Fails with `NoMargin`, `InvalidMemberSet`, etc. Added leaves come from fingerpri
 
 - **Separation from v3:** v3's raw 144-B message has a different length and no tag. Including `program_id` stops replay across deployments.
 - **Separation between kinds:** the `kind` byte separates exec from config.
-- **Cluster:** the program cannot ask which cluster it runs on (there is no genesis-hash syscall), so the build says it: the last byte of M is a constant, 0 in the default build and 1 with `--features mainnet` (added 2026-11-11, audit pass 1, grok G14). An approval given on devnet is therefore not a signature on mainnet even for the same program id, vault and keys (test: a mainnet-tagged signature is refused by the devnet build with `BadSignature`). Per-cluster keystores stay a client rule (SL1). A mainnet build made without the feature fails loudly: the site's mainnet message never verifies.
+- **Cluster:** the program cannot ask which cluster it runs on (there is no genesis-hash syscall), so the build says it: the last byte of M is a constant, 0 in the default build and 1 with `--features mainnet` (added 2026-11-11, audit pass 1, reviewer G14). An approval given on devnet is therefore not a signature on mainnet even for the same program id, vault and keys (test: a mainnet-tagged signature is refused by the devnet build with `BadSignature`). Per-cluster keystores stay a client rule (SL1). A mainnet build made without the feature fails loudly: the site's mainnet message never verifies.
 - **Injectivity:** nonces never repeat and the proposal is immutable after Finalize, so **(config, nonce) maps to exactly one M** (I2).
 
 ### 3.4 Client sign-log rules
@@ -876,7 +876,7 @@ Every row below is a test that fails without its check.
 - `version_1_and_fill_free_version_2_take_no_bytes_at_execute`: extra bytes after the nonce → `MalformedData` for both.
 - `finalize_enforces_fill_rules`: an open range in a System transfer (the amount) → `FillDenied`; non-zero bytes in an open range → `BadFill`; too many, empty, overlapping, out-of-order, out-of-bounds ranges and a range naming no instruction → `BadFill`; a broken trailer → `MalformedPayload`; bytes after the annex → `TrailingBytes`.
 
-**Swap intents after audit pass 1 (2026-11-11).** (a) The intent names the classic Token program only; Token-2022 is refused at propose (`BadIntent`), because a fee or hook mint can deliver less than the members' minimum and the hook is code the members never saw. (b) Inside a route the only signer is the swap authority (by seeds). Whoever signed the outer transaction, a fee payer or a relay, signs nothing inside the route (`swap.rs`), so a relay that pays for an execute cannot have its own token accounts drawn on by a route somebody else wrote (fable S4). A market that pays out therefore pays as a delegate of the swap authority or from accounts the route's own program controls. Tests (2026-11-11) run the real Token program inside the test machine (`test-fixtures/spl-token/`, the on-chain binary): only the approved amount leaves the vault and unspent input returns; below the members' or the executor's minimum the swap reverts; a route may call only the intent's routers; an outer signer's signature does not reach the route. Each rule was also undone once to see its test fail.
+**Swap intents after audit pass 1 (2026-11-11).** (a) The intent names the classic Token program only; Token-2022 is refused at propose (`BadIntent`), because a fee or hook mint can deliver less than the members' minimum and the hook is code the members never saw. (b) Inside a route the only signer is the swap authority (by seeds). Whoever signed the outer transaction, a fee payer or a relay, signs nothing inside the route (`swap.rs`), so a relay that pays for an execute cannot have its own token accounts drawn on by a route somebody else wrote (reviewer S4). A market that pays out therefore pays as a delegate of the swap authority or from accounts the route's own program controls. Tests (2026-11-11) run the real Token program inside the test machine (`test-fixtures/spl-token/`, the on-chain binary): only the approved amount leaves the vault and unspent input returns; below the members' or the executor's minimum the swap reverts; a route may call only the intent's routers; an outer signer's signature does not reach the route. Each rule was also undone once to see its test fail.
 
 **Build procedure (devnet runs the v3 build; the tests run the default one):** `cargo build-sbf --offline --arch v3` → copy `target/deploy/redacted_pq_vault.so` to `.localnet/v4-sbpfv3.so` → `cargo build-sbf --offline` again → `cargo test --offline`. Deploy the copied file; verify with `solana program dump` and a sha256 of both. **Mainnet:** both `build-sbf` calls take `--features mainnet` (the cluster byte of §3.3), and the site signs with cluster 1.
 
@@ -1000,7 +1000,7 @@ The guard in decision 7 is the one real departure from the plan: the plan said t
 
 Owner's decisions 2 and 1 of audit pass 1. **This section replaces every mention of `next_leaves`, `new_root` and "rotate on execute/cancel" in §1.2, §2.2, §2.5, §2.7–2.9, §3.3 and §6.5 (I3, I15).** Code: `state::advance_seat`, `message.rs`, `instructions/approve.rs`, `instructions/retire.rs`; tests in `src/tests.rs`.
 
-**Before.** The proposer device put all members' next keys into the proposal; members checked them against cards they held; the keys changed when the proposal executed (all seats) or was cancelled (seats that had signed). Three problems: whoever controls a proposer device or plants a card chooses members' next keys (audit C4/G11); a signature that reaches the chain after a cancel leaves a signed key in place (fable S2, grok cancel-Z); and a card runs out after 128 keys with no way on chain to continue (C7).
+**Before.** The proposer device put all members' next keys into the proposal; members checked them against cards they held; the keys changed when the proposal executed (all seats) or was cancelled (seats that had signed). Three problems: whoever controls a proposer device or plants a card chooses members' next keys (audit C4/G11); a signature that reaches the chain after a cancel leaves a signed key in place (reviewer S2, reviewer cancel-Z); and a card runs out after 128 keys with no way on chain to continue (C7).
 
 **Now.**
 

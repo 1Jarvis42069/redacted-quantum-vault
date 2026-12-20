@@ -18,3 +18,7 @@ security-review/
 .claude/
 CLAUDE.md
 test-ledger/
+
+# public repo: helpers named *secret* that hold no secret; a local pool checkout for the toolkit tests
+!toolkit/packages/vault-sdk/src/secret.ts
+/pool

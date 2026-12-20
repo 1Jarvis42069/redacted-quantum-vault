@@ -1,0 +1,23 @@
+[package]
+name = "pool-relay-verify"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Pool V7 26b5e96 (1a6b3a6 + scripts only; was freeze-r4 78de2c5; prod ELF 356eab69 after the V7 pause, pool-stmt and the copied money functions unchanged), no-cache/capped suites 3/4. scripts/check-pin.sh guards the source tree.
+# Enable exactly one cluster-* feature (no default cluster; A-D1).
+[features]
+default = []
+cluster-localnet = ["pool-stmt/cluster-localnet"]
+cluster-devnet = ["pool-stmt/cluster-devnet"]
+cluster-mainnet-beta = ["pool-stmt/cluster-mainnet-beta"]
+
+[dependencies]
+pool-stmt = { path = "../../../../pool/pool/stmt", default-features = false, features = ["t128", "t128s10"] }
+p3-field = { path = "../../../../pool/third_party/Plonky3/field" }
+
+[workspace]
+
+[profile.release]
+debug = false
+overflow-checks = true

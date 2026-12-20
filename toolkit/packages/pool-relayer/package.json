@@ -1,0 +1,25 @@
+{
+  "name": "@redacted-usd/pool-relayer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Freeze 2 localnet pool relayer: pinned native no-cache/capped proof verification, bounded admission and resumable v1 streaming.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "bin": {
+    "pool-relayer": "./src/main.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "build:verify": "bash scripts/build-checker.sh ${POOL_CLUSTER:?set POOL_CLUSTER}",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@redacted-usd/pool-sdk": "workspace:*",
+    "@solana/web3.js": "^1.98.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -16,7 +16,8 @@
 //! lands, in the vault whose settings its member saw, and never again. Once it has counted the seat has moved on;
 //! and once the members have carried out any settings change (which is also the only way a seat is ever put on a
 //! link it carried before), the count it names is past for good.
-use pinocchio::{account_info::AccountInfo, log::sol_log_data, program_error::ProgramError, ProgramResult};
+use crate::compat::{AccountInfoExt, sol_log_data};
+use pinocchio::{AccountView as AccountInfo, error::ProgramError, ProgramResult};
 
 use crate::{
     error::VaultError,
@@ -37,10 +38,10 @@ pub fn process(data: &[u8], accounts: &[AccountInfo], opening: bool) -> ProgramR
     let sig: &[u8; WOTS_SIG_LEN] = data[33..].try_into().unwrap();
     let t = now()?;
 
-    let mut cfg = config.try_borrow_mut_data()?;
-    check_config(config.key(), config.owner(), &cfg)?;
-    let mut p = proposal.try_borrow_mut_data()?;
-    check_proposal(config.key(), &cfg, proposal.owner(), &p)?;
+    let mut cfg = config.try_borrow_mut()?;
+    check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
+    let mut p = proposal.try_borrow_mut()?;
+    check_proposal(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
     if p[P_STATUS] != STATUS_ACTIVE {
         return Err(VaultError::NotFinalized.into());
     }
@@ -56,7 +57,7 @@ pub fn process(data: &[u8], accounts: &[AccountInfo], opening: bool) -> ProgramR
     if p[P_BITMAP] & (1 << slot) != 0 {
         return Err(VaultError::AlreadyApproved.into());
     }
-    let mut msg = approve_message(&crate::ID, config.key(), key_at(&cfg, C_VAULT), &p, slot as u8, next);
+    let mut msg = approve_message(&crate::ID, config.address().as_array(), key_at(&cfg, C_VAULT), &p, slot as u8, next);
     if opening {
         msg[MSG_NONCE..MSG_NONCE + 8].copy_from_slice(&opening_number(&cfg).to_le_bytes());
     }

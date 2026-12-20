@@ -1,0 +1,1188 @@
+{
+ "source": "cargo test --offline --locked at reviewer-v6 ce03cfb (332 passed, 0 failed, 2 ignored). Every instruction the tests sent through tests.rs Env::run was logged in a scratch copy; one per tag kept (two for propose5, retire5, createMultisig5). The program source was not changed. Tags 36, 38, 39, 40 added 12-12 (GOV-POINTER): logged the same way from cargo test gov_ at v7-govptr a0093c2 (8 passed); 36 and 40 accepted, 38 and 39 sent alone and refused (they are accepted only inside an executed proposal; 37 is never sent alone). V7 r4 (DESIGN-HANDOVER.md, 12-13): 38, 39, 40 retired; the 38 and 39 bytes stay as retired-tag vectors (refused), the 40 vector is dropped, and the 37 vector is the top-level call logged by gov_handover_guard_unsigned_vault_and_lookalike_pointer (VECTOR37 line, refused: the vault does not sign). V7 r4 simple (DESIGN-HANDOVER-SIMPLE.md, 12-13): 37 is SetGovernance [37] with 3 accounts; its vector is re-logged by gov_set_governance_guard_unsigned_vault_and_lookalike_pointer (VECTOR37 line, refused: the vault does not sign).",
+ "program": "71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK",
+ "vectors": [
+  {
+   "tag": 3,
+   "test": "tag_3_is_refused",
+   "accepted": false,
+   "data": "0360ad0713817ea823937b0792ad6b168a2973bce4d3cb159b8d20b6faaf803586020300010000000000000000000000000000000000000000000000000000000000000000000000000202020000000000eba3a5f31cb0b9f3dfa489bcbc6f55bbced1bd2936a246bda5797ae7aef5d5a9b7c63fd41b41ecf60db5da1e4561f61480f0d0a7efd74bdbd65bbd6d4b68385245ff187f883fcab2948d23fb372086e091cd2914c2acefc7335ea3f24abf8a8100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000707070707070707070707070707070707070707070707070707070707070707",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 4,
+   "test": "retired_v3_instructions_fail",
+   "accepted": false,
+   "data": "04",
+   "accounts": []
+  },
+  {
+   "tag": 5,
+   "test": "v4_vaults_have_no_guard",
+   "accepted": true,
+   "data": "0500fa3c86a6a53589fa06200437d8a33d5f8a6b7e0b5e6af7df560a3644177667adf900324ccd0b872d16d4d3705eca3f8cf956fee47f3a9579ae1ff83f080fa1ff8944f1ef463dbd65380ba960c8643ee8a483d102545f32f37bd825464fe5bbf0d75a2603d7352be3cf8212af0e007b8f3b9221e114e4037151ef8b97ec691518820d7c4be9bf076cf762f590f76cda12b2f4a95445086a7b9aaad6075c07141f0014d9a517acf46a2ad040985ba0cd65e24c7b10a360a906acdf3e6a8188f4fd4f7b8df6c093d441eabae4daca7670d3676dd168a211659cb378563ecfe078a4833e45d93d3673f552897b72a2cb7f44734c07c24e1400df66aba6df612fe209eeb9db46c959ea4856237ba43bc1ef7ecd2b0fe681dd8145f0a64fdb7aec01fc8faa46670f7ae8b2e840804bac2e6c569875ff8f7b53ba7cf18dfde84ee225663c1c77c2157901e6bfa4cca2b0eb314b8116ee7c72143cf6052199e5b69e960e9cae3452bb63c50cd5876d70cb1afedcd2dcb77fc21d1dbe8cc0de1133baddcfd326525ef6557e6703582520801e313d8ae0c0d4a353c2a9b884c34b68b752ba5e96897753db0153dd06d61cc736ff0cecd840dd09221df69e936b30bd75dc0fd59f7e47abed7bbd78ec48efee07827befebab5b26e672b24c651837f2e2fcf09524773f74c58779f861e6f9f81bf0a9f2532fb6ea854544bc5e209a00f212fceac7062edf02c7621ac447e1b8576c61acde75d84d0d86c230d02c70a52650a8a515bd496539ba2528dae114ad5949d5ff72b763884375a22c3ad9ddc2b0717e4e8e695bf167fc87a54818899bdccb448a12fcbc263152aa984c5bb85a6c909448327c6df6103ffe9f7cd5d686e075a292b5b644c5527bdeb1afa0e30cb83fb182ab5fbb12d68e993f5e1702b1024a010c279a1d45ada72774aa8bf27f97c2b21dc651551800f3af6bb6977bdfce1e398817e4f89d2ed51c3bbfdce9f1067e228e51fcf0a7be4532aa4bfc94f1988f86d4e16e57fea7a210d7251dd471b32e99e643ae19119a83195b738cdc69b3c0e66f0dc5f55c1bb7377a76529bca6a71ae37c88a9bbbd5e2dbdca68634ff050914d7b8de7bc6482ef3b4813b00b3a60b2c983047a349b111e67def3b6fa3cf10bf070a513b5bbc0d8f6ae2b442661cb9fcc6fecaeeda989cf314e03bdcdf3b56739f49a68ac6fef9e234f00277ecce8d04e94b7f799460d804da4efd30886294fcec777d7e0f2b06a5d11325af6ba9e0cb64c45f3e13af49a0b93090cdf8a92cc55328bd0eabd4fa91d8e270b11540dbd6093c975ac7a7ac2bea6dc6cb83ee010c3aeca795e22047a0939af9c14dee61d6ff951046dffaee64d98df8b9c7e061424e0b4ea7eea11707a3604e31611c41ea0a8d274374b04e7528b1958c17dcaf7fcf8935c41a3df305c995665943c0f87d67a356c76011de6b36ec09a211a8ffdf76360e6b6c2209c807bd3af5f54605dee8021bbe6bfe9dc95b80eea86be4eec00c4903b757a90f9a28a3ed3a3f708f22f28d649d875979b450fdb57afd84c04c5fb7ca214e427e62ad08ad1e4d2786b87232b9f39501b645275b21030a66a2717a46b61c542bf292059e9434e2dd247331ba8bfb2d64cab0c820bc63d0008b965253aaa629aa253fe1f269a7a0b707af356bd13320657627ba0e45f6d462d68928d3dbcb518643c626eef56ac005cbf4c3cde1b3ebf15fe54d257185f0b77067fe9ca9816add85dabab784a254cb8c125375149a632db5c30698dcd1e63a069f9884be12df79a85ac8d4d4b9a07a19160e12fc911bbc61aa2f27ce91696619551cb7d14830a22092f335361523b47ad211ac04162b3e45bd9d055059a976a35cc61e6483bb1d8f077f94c94fc08f68c131d0eee8aae3aa75c90bf09ae3e97cb42fd2092d3e8ba656f7e0c766d8a284928884340c6e4db1ee616b6ca119798cbdbad1c09f188414a9df1925655e55b8678c25c6a16be52f9d4967f61f84cb181f445ba50576a35e72002a45ed7fb5c3c9c90f45db39d04f5061750a4d0df9ca6818f997fb6085bec8511d79f050bd16e8c42439445dc427ddd99de4e613719d4ab1800d6ab3d61b08bdefee202f13f0118ce17fb946f2bcfd21937bf05c83953c78bcfdec2b537dcc0425e69561cb7bc236c4b3b399bcbb55fd8b0eca719207a5c9c6c899c9c3f30dfe886cc103153bb6749b05b7c17e63258620efc6d7ef5d6d74975cc287c94445bf13b748e9223d952c8188812be241c2e6e1b119f80614ba4e94a0d621a572ae29e4c67fed2001301f38aab73b84103b8234af36e454a61b01eb9790665acf9b51c0763807870a7d0b8d29d6a39e62c7dab9fd48561b92a045f84546ec84b009344e94d6e3c4e24b1a69e88a8a6671ac627d6ac7f1fed07e9dfb1fba3519e88ead25466677dde8d9c648d208fbe0264800a5533fa5a66fa0aba00a19ed189ded85f5efd54bdeb95a29e11bab5666b26885260e9cb7c0d684cf05d4c18c29590582736012654439662613d7633897aa1edbd67f0950f8df32fd7cb3e171e470b87664561ec441ae47e52241486b6e0ed6b9084789b2c07cfaf6bc16ddb339ec66ba204728ee1b3c52dfd777b80ce0199974a9e730b50a044c89f1f959d17fc464bea7afc34d3c3076fd9867335a5ae6967578fab1019bfc99efb7b70104c412fe14f68e6d920f988c0cd4d6a9c7c3f1ae5bdd6909507e581608537fdd496aa371326d2efe26bd61ac8756370b2a5ade8767f32643d84388862c62447a505a716b4cb6c94024ed7efc603962fae8e1d3037e413ba746caf32c252bb4b6d2314968af742acd1140472d0d934d5eef211a9ac61658d385c370443f7085a4d12f96bec2a646f3878b1c9cc7806b68a53056f369ecea3360606cb72565c0b7f4f9002f7e62ca8e3df16189acbc82b3acf617eee913df72009c46bd471890060f6cd02ba2678a5d4f2ba2c4bf07c16ad8360d707e1e21e4a5d43b697b048e0ab801744dcc6bc6891a6ee15298c4c21b49da5d8d886c2c53b80343a949edddbe4984037d747d0dd876eb836b",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 6,
+   "test": "retired_v3_instructions_fail",
+   "accepted": false,
+   "data": "06",
+   "accounts": []
+  },
+  {
+   "tag": 7,
+   "test": "retired_v3_instructions_fail",
+   "accepted": false,
+   "data": "07",
+   "accounts": []
+  },
+  {
+   "tag": 8,
+   "test": "a_listed_device_cancels_an_unapproved_proposal_only_once_it_is_two_minutes_old",
+   "accepted": true,
+   "data": "080100000000000000",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 9,
+   "test": "retired_v3_instructions_fail",
+   "accepted": false,
+   "data": "09",
+   "accounts": []
+  },
+  {
+   "tag": 10,
+   "test": "retired_v3_instructions_fail",
+   "accepted": false,
+   "data": "0a",
+   "accounts": []
+  },
+  {
+   "tag": 11,
+   "test": "v4_vaults_have_no_guard",
+   "accepted": true,
+   "data": "0b010000000000000040cf3600000000007e000000010303eb28bcc1f1e54e92baada56f813751acf029b27e4ee4df9d8f620aad2e2b778600000813bfe4b6f891d4ba3be9463ee55750c74455fbab62a447de2c7caa91b406ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a90201000102020100030000000600000000000101ffffffffffffffff",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 12,
+   "test": "upload_in_chunks_then_finalize",
+   "accepted": true,
+   "data": "0c0128000000f666f30b3cea6ca8a6e226e8c78cd55e70ffb053b2b9515b555e000000000000000000000000000000000000000000000000000000000000000003010001020200010c0000000200000000ca9a3b00000000000000010000ca9a3b00000000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": false
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 13,
+   "test": "v5_handlers_refuse_v4_accounts_and_back",
+   "accepted": false,
+   "data": "0d",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 14,
+   "test": "v4_vaults_have_no_guard",
+   "accepted": true,
+   "data": "0e0100000000000000",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GpxqZcAXgjVfMGqYKryGC7tYU3DDqWghUGRChDqQB7p9",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GpxqZcAXgjVfMGqYKryGC7tYU3DDqWghUGRChDqQB7p9",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "112csSX8eA8mZUThYNj1oPsXRGPkjFpFiBNvYkverMH",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 15,
+   "test": "a_seat_runs_out_after_its_last_key_and_is_renewed_by_the_members",
+   "accepted": true,
+   "data": "0f060000000000000040cf3600000000006c0000000101020101a295ae57d070301316fd9c0a09d5f33a6842041a661329e89417f14b11ed421902000000000001a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1010000000000000000000000000000000000000000000000000000000000000000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "9SBNDNqqVxfmpBZo2uavDYLfY35oPtN2CKCgG1d24jjc",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "H9B7oKgZ3qQQAzYDkC2tRZ3G7dBXZSa5M9545jP6FPfx",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 16,
+   "test": "a_member_open_replaces_an_unapproved_proposal_so_a_stolen_device_cannot_hold_the_slot",
+   "accepted": true,
+   "data": "100300000000000000",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "7yqWmLiYn1gnqM7yZYjBgB6Rtk3EuomRtA7osgksjVGc",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AUuKeqEsu6XaQNJ2qg134ZXBC5peCiieB9GXQysLh4CD",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "111S1d9dJA6NS2j95MQ7A2eDjAgdAKXDjvxQg5d8pa",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 17,
+   "test": "a_nonempty_v2_fill_is_malformed",
+   "accepted": true,
+   "data": "11010000000000000040cf360000000000b300000001020000000022e40aa1a6496beccca77df65b0dcc61a76c668e94d495a86eb32bc343000000232bffd8b13a54bc09497c625cfa7784a42b5eb7a210683c4a8eecc87506ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a906ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9e80300000000000058020000000000000106ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 18,
+   "test": "a_nonempty_v2_fill_is_malformed",
+   "accepted": true,
+   "data": "120100000000000000580200000000000000000200030102030900000003900100000000000000030405030900000003bc02000000000000",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GpxqZcAXgjVfMGqYKryGC7tYU3DDqWghUGRChDqQB7p9",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GguL27L4WFiayRtoe6ZoEDd4Ph7CzdksNyzf9Hz6mYbY",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "5TAQqoLu54LmikRezTmCtkFdMLoFmR5bTfuKQHpMDyaC",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "2DgBRAfXgduwyarHecTbpvmahFxFpNuyKtcXWabL3q3P",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "1112oGQABh5ihbYuNhTci7iXWtPFWfuFvCSXiwkwVqz",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "1112rMHsouzRshrzpmPDAbMnNg3AMUrcRPfCY7oBCNM",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "1112asNDgPFYK83nftnx26QiHiZsy4iojKihtGDf5JA",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "1112bcHw8yt5Gf6V5DSN2hmF28y1GTNVcZhqdo6sMN4",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "1112oGQABh5ihbYuNhTci7iXWtPFWfuFvCSXiwkwVqz",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "1112v8abK4L3ru5TCRjZgBbE9iRDyVcjhZjGpNcz62t",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GguL27L4WFiayRtoe6ZoEDd4Ph7CzdksNyzf9Hz6mYbY",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "1112yCqkcRCBHSgwoVrnKtNqQC8MDrJ8CLRyHKzs28x",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "1112rMHsouzRshrzpmPDAbMnNg3AMUrcRPfCY7oBCNM",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "1112t3DB3fCQSY4wkPdNq4z63TpY9Picap7eGhPRmds",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 19,
+   "test": "a_member_signature_under_the_open_number_that_is_not_its_approval_is_retired",
+   "accepted": true,
+   "data": "1301b1d7cf23a65b93509178e9e7d20fde55a59704d57ffc7533e25b1b45df2c354d9c40532ef065ccf999daea24de8a936c08202dfcb8f2170c1607ac0a5528cea3003581777de9345739e25f607b7d9a53e4e045763e92dec403be45a6165154171942a1641550ef859d70113c68b8377132f90d47bb4474c58b9409ebe1bd9bdef25efcbb7b8c58791f52efa6dcb4fd122a19336b17aafac632ffca1f567128de85fdc76511a24a787a417bfd71433b0dd52c6f02c3c5e645ccab5eab47dd920fa20d99359ea8947aebf405ef7433a882b83e6b7a184f753ff7754a33f1009a85992297159acc4a1a67cac7e96e210f3214132ea979c63b95e1b9ccc3a4def500d4f5a57c8242a1921d5bad298273a2ed7acca36746881304043ff2facd6d24cd1d5c75a9e1849932ec990b680473998b28b5d04123244e86468489211bddc03dbe135750b6361be540873930c21109dd388c0b748c8f7aa247d35507ddc689944d258286efd78996a46cf0cc10cb79949b4828dd4db7a8b81a2edef2e14f28c53b011a521bae08af6b0dbcf64b57d723e28b0f5af7a90f05660d2a87499ee1676c908656abb6b58ee0a5371183f19e0cb62e5ad2b098b02e306de7bca6c3a24b7738ecb327ed00d7996a37cf674bc4619087e83e1345fefe35b76282898456de1112a176438c38a9fb02fb06f58159bc4b783e751a61cd5ea665580fc1393ca96a0a2e340f12497a5ff25a1309c061e86bbe9077db0125dcffb4c52662ed19005bd65e8fe5e3d0f52ec45b0699dee2b925cdae0a947e979e7d28eea24c7e7dce1074a7596740a997457e1e3c2294fe620736a3655ef5b0aa76e94c02b6d2388b839c4abcb044c21bc8103e64fc5721fe1f76a93831edcbdc806d5f8a08638845af78aa5ddd013cd2557689d9c66ae10fb684fa93f0db620338b0a424263fd86c8452a5ba6b89f811c0df4113f45e32983e9ee9494e7cf9e16459659136c0283a8f293bf095420d60cf2a90bc3458690887ff1d64de9347f3a125457eddc9a0203e39a7ca1689bf930949d84387fef8800350b3d96256993ad8f2a02081fa0146d66f172dc24ec6158e23f98038dad22aef9d442e406d063a82494ca0713b073758d068ac87a18a96066250c98d3ba15cf2af8298b8d72f6fe960ff6a9e338586e170e0d16419d22ea7025ab039c556b4d7446e6748a7e972294488c13ee9b8760cba7f4046a883ce2d61e9a9780e9957725dd2171e8ce6c7539b58ac24c01ba038718fbf222c4750868e392e9200c5ffaa54bb0054bc263cfccbc2ecd49c3dea97f6ff6858bb8af0e0c726f6cf741e35d05b98e785efe958091df74a2252e4b23494786ea86ef36f2cb58db432260e3f26d694f304bf6b4f847e3bd2faad4add0cdc45c9596934a8231c4bf986a6406c2650186500466aa384f21cdf6f02cb7b7dc5d0900c5d0b9c49e68dfec4f86b3c78c829abeb04f3d88fbc07a52b3e06b03d6eb23115a2132f65fa4060b333a47e6bbd614e6d38ae9ef09a38f26509cb4c82eac92c57ae264cb0cb1fc318dda0e8c20ced5756e56aa0eaf149a8dfce5652480efb2fc6e250d7de0fb7650f8f7015e0b815ee408d382e37e995e0aae3d0b643fe6e21c881686269a324dd7baee3b29d33e6da2f1935f25d0f9ef32a626bd6deaed0c1c87b11ad1e111a359facc2dcde3175cc0f73a7ea47f9fb3574f1bc929037f586f034dc481ac018448e453df46e8f004056998c9cf994abab720614c6ed435e3ba89ab0c1c90c05c7d17e3be590bc72fb0dcbba28ae033407940c0934ae3976523a13a0aa49e6ab2fbcb6763e682113d12306b9a8fe0759c91db5844ac2cd9cc2987129f8911feaac9ae7cea4905e852aca03c00be463276d25f18fb83845314d533e6596aea61d36e376e344f4ffad824bb7e56d4be5513d1c9c6f2931ac99a1a221387d177f66472d9d15707e6c62ccc91ce63c684191bc363521b6514566073b5d03607525ae4cbc6dbdb62de05d0bb69e60a185d75c4fec47220e8325af09874ba01465ae88ba78abb4066a6b8650a2e8a1d96f9158ab72cf55e9f1a56dffd5e140f23508aa89a59f05b26c82dbcdc5a9a7238db6c8f46627435987e1f8b56b98d37d1584c64b98bc80cc465e80f792486d642dcc1c2e225bae7443c978c6218bf90bf8caec3098499a6681f4a9e4b2be1d067958fe1a3d1b316e33115e79d51e0002d4d3f535b6cb223520a2b2ee4fadc8f224e156c3bf0030876fbf6e953d9d71853cac1628b52f0c75430d32816e1b91c24e7e1240bb107cd893107688d37b87352b46a4bece38a414c9f4bfa4a3ef8997d39268965ec5565a0211aa85c012940a9b6dfd0e1d31695b6dbd970559d4df91986888eab0b444c8a2134cad9cf4d243c156e18fd946d3a0a37ba7b0864dca4d8d7bac9219bb9603449aacb72977919ca4073feeb2b386ec61897b19625579af0093798e7544ec9244203788eea1afc9ffd59eea4a2f2eab4a331b7fc2cffd10fcac659435559e28893ee8bc752a3b4137dc3fb244f5a1188c8de413846d8ebe47ca17dd42ac5274445ff443267ebc9c98cef17122bf7eb3aeba40b78232b91cfb0f12ef8b310da93bcbaf3587103f8784cd56f2477ea674d22d22cf772c2c489cf95d481c691b269f66fe470916fd9a7a428f8ad71aa7132c6f89944a12ecac2822d1ac5d31acdb86a4c36d5c35e66019146d04394382565bed70c158c42e5c6b5f9198a065ad01d60d4a02292af26228629f66a2e7e71c4935602815914ad1b6cfdb737637726f255cf0af55ef94ba7103f1aa9c3d153a347ff8131a9b00dd1460b51129d549e23dbf5fa102c7374366e33552629e3c120f62c87b42bea42d5b4418dc74ccc451ba9270298ab0574d9b09f4cf12841984ab83f48a31aaf112586e96ae08a006771ecabb0d990d395a2a351ae627dbf41d4c6b7c0bdb6d2112fb730eac32270a2b557d1dadd4148d19c5d48d726baabfe1889ac2774eac7a2a12c689ea74d5d22b72656461637465642d70712d7661756c743a617070726f76653a7635594b170036b5e9b05b94dfc6a0e1c00b3f9c6660c240cd6b3f564a699e7815e2244c4a8df769b3a0107faf11ebea2af5f7d4560e5fd4d95331d901e6732919b8eb28bcc1f1e54e92baada56f813751acf029b27e4ee4df9d8f620aad2e2b77860100000000000000018d5502e78961e75fabc742bb475e20807c0801fb53cc74c0766645cb7e5136ed631471eefd4a3a8aafd51b073c80a11822f31714cb3566ab27f087db28db1969c093100000000000000000000001",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 20,
+   "test": "a_member_open_replaces_an_unapproved_proposal_so_a_stolen_device_cannot_hold_the_slot",
+   "accepted": true,
+   "data": "14018d5502e78961e75fabc742bb475e20807c0801fb53cc74c0766645cb7e5136ed2e444057d1ef5d5131b9b27b2e21541b526384cd231e309703cbed8a988e7e32f9a32a8a5aa45b462b17077255fe6000fd3e6dada7c3cbf6c43d8b07fed46c08003581777de9345739e25f607b7d9a53e4e045763e92dec403be45a616515417956324f5088f5a4890d1f0e7dccddd62bf56d0668086c23a2e6144842ab898731ecf5ca32935836aa2aae3e641d1ef48ea1e383be23a583dc69ce78065b14ec12f29036647256eec6433b6c1a3011109f58b98eeb715b84039f5583fc3404b7a2babb1295bb2ffcdfb644bbf704e0135b1e7cbe5b5a6994804b13ce998f1c5a4333a5100b21b63d291e8678a172d4484d88d478356163c889801ea87cd0ea0b50f01ae43b713ddf0bea79cd72e4ecc3cbbb15754cf19899c49285170b27ec7ea6bc2b76e9398218758563e24fa76fe035aeeab9ff898b4c0d32bda81c0ced439e9eb78d0d1ddeffb9971fb12f9cdfdda24f09b36e867cb2559ea0d7b16902839ec324f0f8ef7b40b9c8f4bdba16abca384cebb2cba7148d7c4581b90b6f200073b011a521bae08af6b0dbcf64b57d723e28b0f5af7a90f05660d2a87499ee167580912714fb044afff3382d46997801f45fb58df2523428acffbb22923756f9272b3028ca366abb8228c287c474db16964fe5463954d37a0f757c6c20eeff4f8304bdb1d0d123a9fec07b40cb84a4ce24ffa6ac94534ed130a0df6f031003a93f265ceff0880809a4bf6cc7d16b2997e072ed91006815be476903a65e269c2b4f9e718069c4092388c425f364aa2462742d7bdda7e33b78f444b18a42310907936e08e251133750241f3822530618dd6f5397185cd780626c2ac95979eac1e4e8e07436aa9712b7b9cf383527cc98bbb71fd6fad0f359fefc024d8a0518bc8e7fa5e37d3467f161592ecdcbabdb6de020d3beb7db4dbfaae52a5c512dd36a045cf59ed69289a8a9d99b02ab96b020372a6fdf421fa975a3dc29a5a656b82d9df294ae7056c8d35ae6619811bad96c9c6c01c9da68a3d82bec2bdea4d5949053a4c2fc89d25b1849f26cecc0c205d2b228c98f74206d136d10091a83b629c7431492a3c3ffef626af740d4ef914504c225a5a6868a972afe999e1a0d29d034d54699de9ff1a39216fbbecaaf5728f46e5bfe32da91c6720b481ac80db9e8bf360d766e9271114e3d931bb16bcddb8a7a264c0076e5576dacd569bd87075568eea781801e4051925765c203c4ff5098b3ba3275a663177dea1d8ed7429c189c026754e65e6dcc466cd302ffeffbed43ea2798e84744cf42bc362fca9df86092934cba4723feaf6566abce6645204855f20c323652c6d07dd66e5b63ebd47a5b4b84a779a9a20212157d2f9eadf07a41145cb8e68ab1fc6f49a88ac0ba48ab0081b9c459adf864a8c1f04657bbb65179dfa7763590fc6caa02c453d67ed64e532db15154e5ce5fc524ba9821b02d9f58e6b718bbe425aa01d61c9928e5817b021b1e6dd1c64143fb00fa734bd8051fc9976715c9d7bd57fa4a7e9b7248616ffcb47642901b36f329e042b7b4e86dbf1d7b36f2dc58b4d4cef699bacfad986425daf0e3ecad0bec19d798d99e149236235c028194f1efbcfc7820f6286083fea54dc43fe6e21c881686269a324dd7baee3b29d33e6da2f1935f25d0f9ef32a626bd6deaed0c1c87b11ad1e111a359facc2dcde3175cc0f73a7ea47f9fb3574f1bc9228206108a35f023a68d524a3c5bfc62742312df2fd833ac996304f05833148d01639ff4f3aed335aa8182fba61451f2542b71cccdfa040849fdba01ac17e127b5faead9656cb0ad516eafeac755de1529f6992ff0052ba11a4c8b29987f57d9963e44bb69a739e70b87b9ef93866f86d1268db4110ba36d72ef107ffec79c0066a18a3ba10bcc5d8dc9b12e7e40aed62e5ae2139adf95a1b0ccd9e5c051107913c107c5ac02c83148aaba0cabae6cc73de2cca4d8168c167b2a7a90f70f2f6cc514566073b5d03607525ae4cbc6dbdb62de05d0bb69e60a185d75c4fec47220e2dfdb8094a895b195c49e29bb493908e8fa1d5864c48301184970fb6b343fa95e2d1c599b32e56c3c723559ac931588c114a68f6377f6c7f33c0849c8e745f3977dbb4960816e6db448095aebb62d884c2292fc1b33fbf4036c0f4f508ece81b3337210578c56dc69192cd6dbc5dc628508e502c358ad0c5ed8464f94489cfd02e43e3b0085855a99ae73cdb6f50e22739ddefd870351a568f6c439fa11bafe25f4367ea762c1027fc7b8739b31d76d3c61460817a0f4a537d47977cd7c7902132ce6fc5935ae37520cdeb7d01f512f98010c6fa68a01025e35131620cfc756a6b6c1da1850f792eea4aad647425119ce44e184913b2cf531293d582c12a632215c3fbe7d562889229110a8074f5d0955a68e3411a0d95a47e3eba70884ae52976f924d5194c6485aa4254113ab3b0134086bcd0eec10b43c2798528e671053e3affc6248f4bea403ccf02c753dfa2dce588a1ee314115cd5d4ac632ab6e2916164f816aa93c7923c477c24512ac920890acc97021272a4ba601e290e2dfb0303a01aa76b98a8eaca51c40692d6eab89d42c545698f9c04385d611653796dbcd612f33e3698117df6fda0a7b0e331cf9af340e6bc4f1b1357935ac448139d34f8a15080c1216905cc12f1ba0aa2482cb524b1d8d24d61c6ddabaf66bfbae808393e11d55595b4e888a067d0c0fe949dc4b312060dbdbe87906af7401e2145448c6c7c2d7cd97b98200e9910e25fe54f1d02b530573bfd69ac910773fdd2ca3dcd43695e0d4ec01904432f6743512f4b6550312f331fec5633ea18c63c8f62b576e7258321c1f9411808b4b72d7a6f83b087b9d482e68699a6d66af65db13ccc4ba9270298ab0574d9b09f4cf12841984ab83f48a31aaf112586e96ae08a006771ecabb0d990d395a2a351ae627dbf41d4c6b7c0bdb6d2112fb730eac32270a2b018ecd0851b86944ac095182ab7f9d33c23703ccb75d9b16eb7ee815ada4fb230300000000000000c0931000000000004b0000000101020000000000000001000000097fb51e69987d94b31a45957602a2ace065a5ec7bb7edae8666047e43010000000000000000000000000000000000000000000000000000000000000000",
+   "accounts": [
+    {
+     "pubkey": "111S1d9dJA6NS2j95MQ7A2eDjAgdAKXDjvxQg5d8pa",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "7yqWmLiYn1gnqM7yZYjBgB6Rtk3EuomRtA7osgksjVGc",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AUuKeqEsu6XaQNJ2qg134ZXBC5peCiieB9GXQysLh4CD",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "47yZd3uBTq5ipFdRG4ioAtoY6PKfET8mdDWfkawBn6pz",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "21KQtZJb4SxM2V2jmzEa6woLmjRVL7XRKC1hvpFeRtTo",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 21,
+   "test": "a_guard_raise_ends_authority_moves_already_open",
+   "accepted": true,
+   "data": "15000100000000000000e0af10000000000080000000010503eb28bcc1f1e54e92baada56f813751acf029b27e4ee4df9d8f620aad2e2b7786000000056f0002172b8dff4f5a32740e271904d7e188fa8e6ced51ce1506139f06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a90201000102020100030000000600000000000101ffffffffffffffff0000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 21,
+   "test": "agent_approval_is_structurally_in_scope",
+   "accepted": true,
+   "data": "15020300000000000000605e0f0000000000b3000000010201069b8857feab8184fb687f634618c035dac439dc1aeb3b5598a0f000000000010000005e138210524562aba81cabac4a76596b45549f81bc04318dd18a46398a06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a906ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9070000000000000006000000000000000106ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "7yqWmLiYn1gnqM7yZYjBgB6Rtk3EuomRtA7osgksjVGc",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AUuKeqEsu6XaQNJ2qg134ZXBC5peCiieB9GXQysLh4CD",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 22,
+   "test": "append5_and_finalize5_upload_and_freeze",
+   "accepted": true,
+   "data": "160014000000b27e4ee4df9d8f620aad2e2b7786000000753196982ab0b14e50eebb18e12708e1ea779ea79f9c9364096ab45181000000000000000000000000000000000000000000000000000000000000000003010001020200010c0000000200000000ca9a3b00000000000000010000ca9a3b00000000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": false
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 23,
+   "test": "append5_and_finalize5_upload_and_freeze",
+   "accepted": true,
+   "data": "17",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": false
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 24,
+   "test": "a_guard_raise_ends_authority_moves_already_open",
+   "accepted": true,
+   "data": "1800fa3c86a6a53589fa06200437d8a33d5f8a6b7e0b5e6af7df560a3644177667add882184e41aa66fb5f79e5630d9f9dfa88685618b7162b54ba62a993588882fa53d3fca2ca71758f57fa7565fefa8ba3b8afcf1f8bf020f74122db9b4e5e2fe512495d01561d6dfe8b0b7b682bd607e4914d50656f4a454f1c0f23c8c38b0beb948c46d7ec9e09b90fdd5431358b74fcf420706493bdc6906a422154f052ff1d49223e4805fbbc5f9fe57def8dea32fab6c86ff6d85e352205727b07c199b3dd7c468edacf4845ddbeb176a31927416b260a041ebc36a0f090ca283fd4c7992ff26ce79ef4880d618e59b21037bb3c75ebe6689dce3aa4681b031f39b0d7fdda371b974e03152fa90b002fbba55e820d1831d89f424c3c8d51bb01a20d66a6978e6e15a40e621db4f51d52d9cfb4b76835b874b5bf976bcb15117c12bf3fc0a8fbdb2948e1535050bc5d5aec6e2976c4ba22accbe8085301ef1008fa42b8e730fa31bfb2a89c8e21b4a18deec6890d82282fb4fb28c13f4b1351f9c527d72f1ad326525ef6557e6703582520801e313d8ae0c0d4a353c2a9b884c34b68b752baaad001bafa1e506a1d61f8c13f237ffd2de04a30e3202e8789257e3efa291168b5d4cd4c83eee04c39a9aa0495fca6a2ae4de2fbc666a9b6391f12cf5b442907cd53257398d9e45356282671e839c24f6090d19396556c25f6ecf429bae6e84aa8331bc2736e36c100f244b935f202915694b9c75bc6a5c2f5cb9a799a440d4165600deef7b038ff1f86533cc1a59161b7fb2fa0568b2cef24e0445bc9f8cc6ded65acc55e103dc8931a14cd6ebc1c192de242f0b7f1f1b2340c2138b82f46eed14b1b2e4cb7e8f32a031f43b145830049a569d90c7f617597abebdfd1c5c7394c3825ee933d655dafbae02c1da4b4c8bc86d2cd511e584e632d8b9e625e77df6009cf5d61b3e51eabd21f4895eb5bfc41f0f325797bc22a7278434a2806c85bc9affa58c3d9a9d8b4f71ac1d6883ad6636d8b8e6c0605b09f4469455022421f94870aff38603080f8b4466557dd636b3683d414562dbd1342a366d086292185b836f1d638b72b89acf1eee665ed6987689f57d332b714414840351ddc1ea0224375da396fb989e4abc6a5b4a9488e5d5d8e374ea6bf4b1e99662320df2c216a4507587650ac57b95612c4227de1bc04eab01b4f057cdaa030aa07ed68824658bb83156da0fb3fa120025b84a70e2e6edefdeaae43236943b4e197277211c04b75d1b45a14a89e3ade78d09a9e8e1885cef582f7d7680886ba90aba17b379b650a02a5a827efdf657fd9926328b9afcdd75456de96921152db87e41dacc1b8a433c0dc4b79373dac154baacd8b2c6973c943e94599cae86a5b75973120119bb97d979fc00b3d7dce95eb2a18855576c6cce89b4a2ef5e089130bc5e1e11d2a7f718c57a8eeb862f7528b15b55d98ae299e642b8051a5aad291adfe3f0e1025f9d94b4445ccb5e0629737a5f1d3106cfe81ab6d5de41a40f9b0049224ef71bffd9ae64dfd0e55af6e7e4e25a6d49b3d09ee498cb7fac27bb0fdface1610d357008e40fd9addcda9f02738d85cd9ac8d6d2ff358822eae7e0977569a25c65bda6e31ba8bfb2d64cab0c820bc63d0008b965253aaa629aa253fe1f269a7a0b707af1d4534d4e8b5d5198af630a4fb5287ec151f88053b4431f592c9e7b70a51cbcffaf06ab932a589577557290c603e323c6ce1b7f2a4ff59c8cb75cd76cc7265d31c5df44b5cb8754d9ce7f1bd029e1b70f21dc2bd13daf985c3ac305d7c0b03bcc809a691bb1bbc007a9bb249895c69ebe17206b4f6994c9b200929692942c23c618aea659e310e014ec05a85cb1c9c179e94a4568c1d789e567b613b345d4b25cf4e7f7b9e7391cf033fb3acb51854925505a761dfa73fbb3e4ac3fc81c9bc26b4943981f0304e74c53c7269e900fd172e5a71f78b0e99e87d208a6dc20d1290d44a25b76374d4e92c894bf54df26b791d2fc44a84d9a95c6f5b7b0dcf3eb4f2e658fc2326b41ac8e39a04219ceb9a5a937a1fc3f1ef5e73811bda5f81731f59263bb01cb932a31e769cdfdc3355dab5686292ca7bc3592ef973e0f6e37a2ea55ec276ca040eae415865622a6422ca2c9ceb157dbf621ae1d008cd1935a4a9e5cbc58c4aeebfb22fb49574ed8d1f04644fe86b1a64d6cb63ed7ef01eb9ac9b88bc978d0afe9fe9e349898c0dc209ec3af12a07cb82464c354c1c82fc28bc2add62d62b6981cb9d8e1146603d1e86c536562330ebc75f9f0248865517a27afbb47b2eeb0d76fbb3c2f40a752d684aa3a6a048c465f9291e39fb64ab35796405db9122eb8ac68512d9e2fae5bb63aed8e967ea46652c5660365a2740098d4838dcd4f58341a6282c4a11574a9d84bedc3374bf92a995cd2e112f6cbd92c64c1a0c4439b52b15759dcd895c36bb60943cf52fe458e8e26c6bb3b0e29118a04297f0c779762f67b94729f032d01e30e420592ace8cd9a9b73ee7545254fbbe0e50b6a20dda992a62fa531741c1ce270e3d2f30015e541e25e8039c7b71e7eee0f254a38db025684817f7343990e40bfc2afc717cee8dd7380643ad9e69b74a1b3801aeaf52a6f3407e440bd64b020f2ba2b16e03044c8c600abf27e97e1b400710237793abdc4db1525b7641e2c1cd324f739fbdc80215a2b50ba25b026f7f0c86328d52555241b3c1fab5bd0afed7c4b9719be171c3b46c835b2f2d06dfdcf1244497df9ef29900e3879d7f8b05ff4c94713c95d3512b1acb59848540ccac1c65a1603962fae8e1d3037e413ba746caf32c252bb4b6d2314968af742acd1140472de963a0b82234b5ca337a8a762557162dadb97e86442a61bea7d2bc5140430b395da39c0f48f9a530c1c877b643812debd79d05c7ad86b80a16f9762bfaab52eeacbc82b3acf617eee913df72009c46bd471890060f6cd02ba2678a5d4f2ba2c4bc276a637809374e7d3fc22a372bda50cad32bfe226e1023935ffb9a174d9b5c4c4de8d469f29b01580708df4e2f3ca9248e3d371b2c72b0908a55cd5b91c82c",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 25,
+   "test": "a_veto_cancels_an_authority_move_during_the_guard_wait",
+   "accepted": true,
+   "data": "1902c07afd6141cefad8e2b30ffdff868df0cc8cbafc95be90b64de729b23980fab0dff7db4131a1e9e542b7785fb11edc612bde039d5557a64dd21e2b6111326977e08082539b9ec0b321160a65ddc2e968e3399f78e98acd696eb9b13cec704d9a34a14c263ba5512181c12423cb918e17efb7b634fe9ed433f3d3be08eb5445be8bc7c0c5beea7ae919ee0d9f651296c40dc8e309e8fff82c9fb0da3669bf20fe81950d4efd1a9f82f845b435fa20112ef2421fd3d19b74d2be6ab856204960dbe6a0a4cc59fe129b9c82efe818bfc8c8d413b703721742c344fd1b378be529befac30655aa5ecb3f372fd3646eb5eb876c9b2e67e9da3db2547df9957d074752f94a1ee6bada694c1d80d42748358a370ff441628e1fac73908d6f30aaa5b0b69d255c0849969b9ff4b46882131d1664d2812f66d2f5367655fcf4f9160dd9b5de23d60ffd8369dccfb2eebe05b75d7e8b8adee2af33a73ea47699c7c2a3b79d3e233982782ddc25cb4923b3165cae0ebdcb47c24616410b60df0a43d8141e31d5da0b17fb6a9aed421b469e17d6c38e2259e79ee8b76d05f7217547573409232a4c6a8d7eba74d9973879fb780acda465a83a59a71d0cd6781a6e5c4b3b87e8b2560aadc704df9f01bd6492de1f32a855673edeaca7340653353acdeac2718d6b3647e70945fd1f5d311a5d0acef38d1c894a9e280e77690cdc75a34fd75fb18d71cab09cc0e379a86630390c622a0f21c48251ce01c4a3d73eb0262fee8cf58e83a343ef6edc8960c8a21e6218c57439ac96ff837e9118cfad07c41a1b4609109f8ecdbf2223ab6c29841fbf51edad295e6b7192fbf86e3097fe1d83c571413d6474aba5ef75da7986f8af41aa53be2dcf7f6a7fb1ce969f916ea1b715183fc71cdc5531e240f05ba8c0d13b70d9a334bc704f67ea46fd5f20209b55cb3666fdb4255ed13eae0da468fef78d240bb43e8c8f176364f5f4a4bbc69222acccf2c7a7f8ef2050b57b5c87f4749b9502903bad044a725ebaf6be9c1f03d195ad95db4eb7776a3846a34b2d5006d7fdf6e9c47484dd3d1ce54d0b6591b63e0351f54c22077a22106daf297f9e84b5cfb6a0112ea9fb6e31422932e796c4e71dff92b7faf14549cdad7a49612b24d1becb4b2f8381980564d35d2fe37f6f362531390943c7c4c08ba35b1665f16b17adab8bd15e5f3a465afc0edcff0bb599dccbfdc27c9ab0af7cd473d84df13f5aebd0ab7401c959ba065bc34d1ff164121ef14d14858c6917f4364fde26e4e22bf1e8a9eb8a0fc715081193588eddb036d905f9d17876b443518c67de03f98a88905dbca11fe090225a37e884f66b0a77f09a8aa060dc2192f7eb413e24ca84d47d130bed3b3c99c562a53f2ea9454f8ce15815847469e252d9f28f1716df49403002492f04df7ab63a08a97e0938c0d417790196f721645f1912cfa4e867020b7b1e67b7e30a8471890499f11011faf521cbb93c65619d6750204e8da8ccf40cfac4461bc53011a2f0a92cc12a50ba3dfb1accf0168025c5d8b7cb8ca3efacfaea7935d8f6f5f165678b2329c8d6e371121dcb1ee6e2bb36a7d63f48cf909422e06169bf46f47f763e2add0cd36dbcaaf71b65973f188d2b26f205fb93b72c183336fcb7deb4091aff1e39469d9eb02d50749e6ee903074c7272b6878410e278618e697d0f6eaa452ca28faccce0275fd56bf1c944248daa0d12da9b66654912a2c2147ddab58319b30be8fd5a5aa945f1cdadb2f2cca54a45c8f523f11c97638d0d4f12cc7fffd3cf777eb2cb6ffe4d6614640cf87065dfe14e7ee61891cc859ee116ab581972cf8872716589aabce726c03c601810e8a720f81d4a1e9fe8e1176869e5524354b9180afb930af29c60a00681682e48004dbaa50ba17a8c67dab0d2078b7f3fde6e2bbf51c02ddedc2f686c12122ab37ca35281d97b1637a90392f10d0836ed299214c5b83d932e015cfd884a1e637b57de25f8f61cee2e2cb6e38ee56159c8e0802ce6b3710303fa171fc7d09193ad57fc73116e0d1e21ac00c1c2e3423b30efa9c361e7ebf2d8f8a27815e57603db311d9d1c4a9504d4d085c6eaaea0037daf3c8a3e2b42b46d8cbf3326d54cf5e014c7718ce3887ae212b68024c8b612212282f4f8b0bc306a2ba33bbe2a3bac0556e29b707d0e253454924ea348513312ce3107efca52f3bbae9b64f158b2c882b19bc3c55553bc0e40e07c693aad799fbb6c442c6ce755326b1d4ad5d1a06e3570a3e36210407575edd91f2da00482e6f0b493b41f49591081398133a0221c529f796ea55e138bbba5f49049c6cf8b438a136312857e191f4a0b392262075cb25cdcc575bf49239ddd1d51d4f77b08a64636fcf25f3c616db26a0096f5c92fa90dc3fbf7a9a1098cd2971f9a5dc6556359f4350952c5f6312a870d69696a5b7932e02821b05c5bb84a4a58ace862313f72ca74c5f165ffaa00ce4fd9a4a033d1db183c74d142af6776a73c528fa0db85938d88f1690057ee2bfcffa3d87fb5b5552d01f59867ae351f7f7eec3d8388e35027b11a6904efcc93543f684906d9561b9ff33d85a5e73abc5a1e1deff744d3db2a9e824612ceb32e5902894d35a90e1c87d0f988f6fba436fbc31e7a21251ac9027eaddd20b02d7594fc94dcb592de5228fa9f828e2a7a2803707b518c484768019f7147d16628838e7e1f3e5eb7bf02fd98fa04425c5ce4678dc3bdd1d89a2aa973c8bbcb109dfcbffcafe521430cd55d653c6fd835b89c7334893beb9c5bf39fdae506e1f2f47377c883b6fac1f835867c1474c0f356bab93fea08427f1b3dc120059adba268902445ee39ae07c295a1de7a57be0eb6c6e130708b3a819713671c5f99975895fffa4068a1014a98f5ced3ee7c8fca872cbf0c33c687229fe32f996131dc0e3d71af08419bb031759a78c162bb6af593e71f277781bc4a47a4a9cb2b0068c27eb2ef798bc3d7f073636e381d2c5b6eeae9b52006381a5f8a0e6083862e9fb9ec8abe79532ff3ce6aa2e61c1581feaa7edc135ee061ed4c47f09c12a0b4d47fc86c9149853a",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 26,
+   "test": "a_guard_raise_ends_authority_moves_already_open",
+   "accepted": true,
+   "data": "1a00b312b251f72b94302ae53b3e1cc8dd30e4a37a6d1caea476730a569c6f9f99c06b20fa2b7d22b28189fbdbfb4e631dba8ba2ace045aee4c19b09864eb573495f6d1087b76e43664661d2573a44880b3b376e2278932d63793548c37ea530685b7f9d8380fdf8c0a47b93b2af6dfa62b0d81e9b0cc9b0a28b7a698877ec2f98e16282d031186aaa8607656b5559096d2d5d23ba65f7a50512525006730da279a3a1d44585d492ddf40910266e2314acea39af5a1c34df9a466197dc29eaae1e79be232cf28de8a3a4bf1b327c1abfa7b996ec7ce2a02ee3aaca8413e6c6364fc4903c898b9e0a5c85b958bde4a41cadcb35a72efe39e3b30b4ce3b7636c081a15e396243461eedfd3ca7221e908f3641c2a6a897b2c339b971286f01a804edfda48bda7ebbf692fc135a159ee5c226cab8e46196213a6b7b748f84cd5f8464db3c4625ff348112e2aa151c2ec31750c9472de29fc14461ad91fab4adf0f04e035602090490092ee21f983a1de659c80416da30b9f357a3794b63fe4bd95fe6e3dfc969611ee14dbf6fd4aff53e0e0d804e23c383faede26cfe92d6b397ba35f3465fa54ada6a07ea3aaabf4be570dbebf94131f461598845d2c0c4d564797bc7a72b2d038f7ecff6c6d50fa17523ca2cb3ecb84ebd58723297b64cd56bc60ff75c77da640f9d4b50d83cc02d1026357b0d5c4d74b4f50c18f2cf7bd1c5a75d5d4277192eb9865fb9218e03da7c9c6242ad9102087fbdf10d29001944c59757b3d70af6c8b10f246ef72f1290b57d7695a28f0f53e12b489587a06dce05830607659d9d326f56c71b6a3c8270df6f0b087f5d6669f03e13858457cc3077ccdf158c5e0965bb31dd6e3f397f372f418631465d53b9b9afb1251adb62b5bd57f8660a90759b2f228b5cee6430285ca8d66440f5f9782ba1601541a39d6cc1432f49dac7b6ade701b53829fbd8f2d23f623c8174a9de492ef22c5ba5a7119bbdd3f3726f06ac7ef82d4e1b912422e37ea5d57308ec5a9a5dd53c34a1badc4c6b6d6a8a7f6e8efd85ef8b0d090082f4982733c80b7ed773bfea2c38c84e4415e15ee3ca8a80b8817433fd563e3dbd4f731f7244bf0a95f0482e0b18c2c5bf24ab74697f9bd5e704e548abc46f4165353c47ec7fe862a2a669acd6f2aa469f68ac6ae0dbfc1deb6170bf13be1ddd723ffa522b44f85b493502fb523f875b167d30bf4af404cc5c6aef68b6417c30dbd4b1a8a56b6c73b8e5114dcc9a6375534fdd1e203f34753633247be2b58bcacf76229d2451c64674533df15a82e652b06a7e99ea6efe25772db651ceb2a169326b66c1644ac80b247c6fae09b016ca252ba026597a0467254ce53b8d130ed59ad147ff6d28d4206cb2ac8ae3ac8e4c0209364c44c1b416c509367341eb42095adb28fb406e4e1bf916699975b6d4481021c0aa1e6d23fd6883e84dee5cae7a4e71174a17111611c7b3f19311d2377169c274d1249ce2d25d323f013657f4153df85b7cb0d350754cf66475e3e0cce930c0c5bd60801aa759e4d8d212f5465001108665e65066d50d1fd6ee8d855e407d11ee0aa9dac599095b011ea4c86df548fd687986bed804788bed2c2fa9107d58375a726bd89900a8d2cf73d41fd7bd4737af3994fa9cfd805d42c3ee16c5a44a8a1d489e24356fb70e43643bc57597b2fbde739a47cc87f42db5ea7bf5ce8dbbd8b7ad749041d55e7dc503691b5ffc4966db1644d8650534a92354b48de115c309b8506e86393ad5704f5368a63769bff9b53078aa40afa41d6f5de16395bc239563d354eabc3dc3cd7f515b7cbf7105d47d18e29e08113ff9267082f099b15fbd327523350a2bed84f718089fc8e1e512856e8fe73bb3e6ccc5695e970fd93cd48829d4e8e34fd552efeaafbb7a605cfdedeea7c10bdb602c5d2de9291e2d5ffdc375dd52551f6a81831a40baac6e3a017670d9994bf1327c3493867d051c9b9cf309d4b9e1a7d2f68e03a694288d00fdcbe4f14ee607f2e00d91baf768f6f062a5798579eafd7a3da7284a77606bf820f07fb6f29e3ff2e970f5f82fae726c54b9b533b8e95b2fd6875f6fe626cbbb1a437f16a078c341c9c4169092d14b97878e66f3b536ba136e80be6bb772906d16c1c31a58381f4aa457556f56d76e0d368a7098606088a7d44109b3d9019a72696ec795a13390312a816a05ffd6fed215a61a29077f951c97b9fa9655610d1c4f2dfa3addaf8c44b1db2fefe6fd741f67e017607230654ffa976304029e3bf1240b20e1dbc36e9922e1192ef2af9a338b3931ae11704baf151e47f205d0c315ae74fa7d6f0434b4c628f5fe7364997c994cb0c4afcc78a17e4895eb46beb65fb5ea33dba007d7317ade664956671c22fd6073cd1d992a3cb1afd901c0f0dc1fdaf616acfba058ef5cc9ce81d618809dc44337839e0cec3e0100ad982ea61404fec36abd75d01638470e21f322cb3b2b5e7ecbbad38ad57c99e1a56443082ca105e91e7838c79441df8ccc8aa618d94012b936e887f7b708c1d919dae2b84b42f014ccbe2b90df8ce4b7489797e1d93d074d5586e7a7ce87c2fe854944618a4e35a0c6e4a398777133ee5054132f554d0b552ccab9946bb649842bee5460be3ef95ae6079dda06a17d97ec3d640f6b0df4eb07607d18184f9eadb309a61e53de230c59075b19d61b7dd7ca90c2f50acd90f925c5d7f5b899439060fe54f625b0114e1abcfe5c292b8f7e758ae8be596c2c04d306f0837b8b2a018b7d4491c84acf0f1860230c652fb77b72602c43cb77238fe695b26e4f375d131b7f09954a40ada5dc2e03630ff4678db4e63c713750710d3d6edf4c0eeb93378ca3093ad07dc095e72bc8c4d499b03c56d717bd39cc5dbf8cc1db336fb570ad6b5af3e3afc6317efcd6ed2a14e819d44ec4964afef79a1b8cb5153b3b4d122fd24efb432cd3b885c6f4b7f9f561ad2b121058ccb2e1bbe87646728f02efe9bd1274f8e115215c59b2ba6a53c0276e6867a9c99744687eeaf0e004d1bcfe2a8b9dcce2f88a6fe29391dde699c5e5535f876c0c311e1e6bbbcc6f6c07c18000000000016158cdb",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "FbUmCDYMPsBh5175ZzrG9xztW7gtPpbv8z99Woh7GeZL",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "83P3f8y6mWzLqxQyo8ksK5CZfXuUVoFqPmEGaGfEQLA1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 27,
+   "test": "a_veto_cancels_an_authority_move_during_the_guard_wait",
+   "accepted": true,
+   "data": "1b0100000000000000",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GpxqZcAXgjVfMGqYKryGC7tYU3DDqWghUGRChDqQB7p9",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GpxqZcAXgjVfMGqYKryGC7tYU3DDqWghUGRChDqQB7p9",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "1115bdohpj5qDPW5NeyGX5Bw9dPvAXSrHCBSbzw7rgZ",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 28,
+   "test": "a_guard_raise_ends_authority_moves_already_open",
+   "accepted": true,
+   "data": "1c0100000000000080",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "FbUmCDYMPsBh5175ZzrG9xztW7gtPpbv8z99Woh7GeZL",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "83P3f8y6mWzLqxQyo8ksK5CZfXuUVoFqPmEGaGfEQLA1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 29,
+   "test": "execute_intent5_agent_swap_charges_amount_in",
+   "accepted": true,
+   "data": "1d0100000000000000580200000000000000000200030102030900000003900100000000000000030405030900000003bc02000000000000",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "AGMaBY9Uzni5rCcr4MRA6agDsEiW6i9iYmXxfssrEwbP",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GpxqZcAXgjVfMGqYKryGC7tYU3DDqWghUGRChDqQB7p9",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GguL27L4WFiayRtoe6ZoEDd4Ph7CzdksNyzf9Hz6mYbY",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "GpxqZcAXgjVfMGqYKryGC7tYU3DDqWghUGRChDqQB7p9",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Evtgd9S2Byiip79GS6VG7yFS4VR7K2XWyBoWVdrdjmat",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11PzAcWqjxQzC8NoN5XAj7YqFDEmmoS6aunP9G7LVJ",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11Q3B3iTbyrerqn9SVchAJ1UESGAkacqB4AFt17paG",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "So11111111111111111111111111111111111111112",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "11MPYNex8J6qHdMgz6debPQcQhJUxEbPsefDyfMSnK",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "11PzAcWqjxQzC8NoN5XAj7YqFDEmmoS6aunP9G7LVJ",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11Q9TMdai9uMRs1cB4kqYdQjHMWwU7frYPADFnmMAo",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "GguL27L4WFiayRtoe6ZoEDd4Ph7CzdksNyzf9Hz6mYbY",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "11QAHCEQhYdc8CPMJ8WyMykwaXTXxZDvqKkisTcMcV",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11Q3B3iTbyrerqn9SVchAJ1UESGAkacqB4AFt17paG",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11Q5sSyS4W38qcjM2wRfog8W6kugdF5ac5PLjRuxVS",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 30,
+   "test": "human_target_can_veto_own_removal_and_replacement",
+   "accepted": true,
+   "data": "1e0100000000000080",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "FbUmCDYMPsBh5175ZzrG9xztW7gtPpbv8z99Woh7GeZL",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "EQLMFeSov4tLkBTnei7TyM6idraRdKGzUUQpScos495c",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 31,
+   "test": "agent_target_veto_never_counts",
+   "accepted": true,
+   "data": "1f0304d3c0a94160161ca553221061f301a112d49cf8f0b867b8dcce8b146b72ba9a3eb7141f2178009a32fbc2ba049d2ea7e948e6ba0e0d30ccbefce45cdfb9f57d746cc1dc76be58b489d3e9cfbc978aa6a373745e361aef70330c6d611f8a400e8ee73f3a0a9c7c11e2592ec40fc291a00d10bfff2a19bca110e86e69ca31d0b398faa61a5467a74113ef007545ba03115ebdb027a7b7a53a1b39e500e82ece5234fcd6fc76e9de2a00f33a06bd49afee142fccb2f7cae82d3da66e5eddb02c33616a001c26bab57801d3fe872334e7447d95932f2e80fafecca6ee77048aefe1ba6fce6af5d1979b1eec96df60685a8dde4ab50e467421e35e551da171671b35ee9bf7e013c79ed53420f0cbe32e3ec6606bff791c90c40a35d7f8f1e7f4fbc479808792e06e86c8d6abfcc6ce377fd84cda3336043d2e38b44d95b19bb9315a84a6af687948b69f16ba7b1991eb8e793e2a1e9acdac8fbe8100061a71b0e55ea82c6de1e00efb777a54c5d5e581b0af531263c01f185c102f288eabe08e994f8a67e9dbe9f1c205d5cf58aa772a77180596486d5b7387436b1bdff2605a73739c552f1556ff4216ec17bb38324f0dd290106670ecb83eacfc72a0fefc640a69252811fc65bee128a0a14fcb24ec059bd2db45417435e3f62b122d6ea371dae1655f5a8d3b56d4edbeea5d022452f4da70dcc01d718200ddc19e8c3415cb3093407d56aca33e35cb9f3d7d567f33cd3e1e654f66290b2c9b51b2c5424c614e16302f018f9803f0bef8353b76d1f381ffc16f90bd3f3233cb97f7cfd4dd8dd5799f35aadc1a6b5443c1ca7f3769dbf16820021d860510ebd6e0c8a903de978d03bd58c54c3ac2c18c6ed812cf30eeeca5e3d179245a93600b15381303907b55d68bea42b86e3a9578b13ad27429e41ec7f2703a749e3d020fea446847935363148eac6ce7b2e99fdaef2741a3b884d43be2cd05703c1eebf77ef75ea48e2270f11126bd8755f21eb0b3a12d2b844ce7da5c30c4820376737f8127840e6cb4e6ccc9ca9f9f5d39cd54d912c4b28111c6c05200556e262f7be7acea5a1ad5039ccce81959e629d5e3bd0efb858e7b5968cb8328027569ed956b850f62f2828e3784701598a4e332a7bb272cb5c85195d7cf9aaafd5ae575b7c345156b0bf06bd3bc4f8f82fa2455d582797ddbd2b9c1fd6d0d7a9a999a914428657749528a772ea2d79bd9c48187e331a2a984f482a87370b35e6b1de5dec21f07e8d9f6c875290abcc90746b903947eced4af1d180e83ee34c42e4b38b1497c30a63c7b478f3d1d7fddf2df7e7cc243af792ccb5bdf7807c894395ce41ad0c5a747183c954fe294bca58fee5331479717afa6a3c54cdcb9f18ee36504f001c87f67f0fcb6f01c18b09c1e884c9927fcd794651feb82d4fbfa7917f7588c45973a56e6244bf2ffe517a874416c061e3688da2eddb337e55db8bd522bb6eea8c1cd9b57a45d88557de9a39d3eee5799fbd1ee449d281238cb8d94b1432df916d8078fed6831fc7d757041e984cece4371f25497fc722c915d40fcb9472d5f5296fae003efc13d9792ce814d317931a65b5a5fcc863b8cb41816b28252fd046212165f554d37392700eff780db4fc511dd55700f2d4d4724a519d39df5f36715ce59e4808a9219f92a466a2474bc085397de46c1ffac000ba3147d0a78f217d289d14f756cce6c6c2f13e01905fae5ffc31e9160bb1d94f1b3d5a07d5277827e18dd14c824403cf52021ab7dc78a855fb4b54e81a0fd1ca873bd010495263ff27414db6621e4643d80901c4e86305cdc7145a2956af14f2209d3b6d51996ef7639496382170895bc399457c85e6629e1f63f27aced6f6afcda0a7628ee53fd9dc80d69c7061407a7ad91c93f281b8a63d983a4d32b3369e8e51b9d09d877d326c4ed71accb872b6e755a5bd37b68eafb230da571d4063032a5c450a7e318689bcd225645136afcf163517653c552a37263b84475249e8e7d51b270b893f03a118decbef29b1a0f264090c8fb76d7d026d0b2fd69b3baa89665b92feb35a478e66cc1fb6f8cc624b29909ca9e1fe5da33ce402a2ff0ed5fa96bb2fcca8f36af5d8c5f49b2de9c1b46f67e1ff731e6b4c2c6cd6250ccfd170ba90593311d85748e84b04f1044edc7b3fd97c584fb05dceb9b8b033f04422ada876425aa65891e1239f17438963d1947a84ccd92c42cf4f794af9bdce0bb269729822aed8970c4c16f2ab188872daeb5c1b455e2255e4293b5976a0b76708df7755223f6e7d2f9bf29aac772896effa63de38b8101cc570fbb0bcff688205e2f9ca1ef83ec5bb1565871f82d1d4edd677ff4b572e770098af84463189488b1c3d0ecd2669321ac9e2a6d70991b05af7a9fec872edeb7e902583c2cf855c645da155827d97e0864f1d972011d70e112db51576a71248a3dc4ca6b2a9854143082df58cab7ff28141b900f61483020e06bfcde1addd121db39afeb7e97872362e989ea193c1eb6b08cf9dc0b498af9db255e6b42a0624e7212661ed4a458e723d44729d4fc4260997d5e4451ee287e67880854c9a0a43b7cbe30342f24bdcde1eb98511007df81ad20f0ddc6cefa8aa75ca2a848de49b65ab59f9ae439f8f68d84dcb6d2791b3f8da3eef24601444b227a73b7f0aa9f10cefcbc9762a68611bae7b1381369955058db1a9bef8b9cd824498147dcc991d32058c289f6d682de4f67c0c1d74b400457b77d2f609194fe83fa18dc9956d99a45682d2fd68083354822fb8d98ce501399b712650671e6ce2dd68d6a26285d2a6f90ca00462c1fb38a6226b2e3a7c8abf479343eda0285964a6f973c644fb443176878e4bf72c693fcaa14f7343f862068898ae8e7c8ee1090ae97d51841b3129b732233f46a94decd0dd2ebbe699bb7f50b661ccd57940103a49e57ffb92fec7bdc505abdf2348b024f27856da6bc2b2b5c97794d97790b4e58e2c20157c6be2f4b2868312eccbaea2dc8cbdded1880d2e57e77a28e7fbd7f0d3f72656461637465642d70712d7661756c743a766f74653a763602594b170036b5e9b05b94dfc6a0e1c00b3f9c6660c240cd6b3f564a699e7815e2244c4a8df769b3a0107faf11ebea2af5f7d4560e5fd4d95331d901e6732919b8eb28bcc1f1e54e92baada56f813751acf029b27e4ee4df9d8f620aad2e2b77860000000000775dd9b6eb3a272d8293ce3f3f84b41e3a94d221a9b4ac5ab9008b3246b99fa1010000000000008001679fdfe0e348fa510c661d4738bee7493bc6a8068174d0b6dc4fc305e2703757c07c1800000000000301000000da321b2a2b415f18c88c7288a9de258afe902f68ed7aa0236cacd5b769823c48",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "FbUmCDYMPsBh5175ZzrG9xztW7gtPpbv8z99Woh7GeZL",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 31,
+   "test": "legacy_pending_signature_retires_after_migration",
+   "accepted": true,
+   "data": "1f027036ddf1b651898a4166fb5c9d63b22cd716ea542277096b761e86de9be48d3033545a17b69063dcae380e854cc842c646e14b69a462f741ef9273ac214ffe3f98bd93d5162412acf80a7fa81613e9fe3f4b0eb5527e4684ac8f1adb5d19fa01a5b830ca71e16f9f41e3ff60e406e8db567db61618a1a42fae78aa2733d651f8f99300e61c4e9b719e75fbdffacc1cb96301277d4b4998924881d6447b586e1cea2247d90c4b706152f99d85446244371157f15603633219e276acaeca3066dcc840aa7f5a70668e1c4f49c94c0f301742a843bc68c7c420ac3237ded587a946c6b1c343d1091e15052fb9ace1bd63afbff51a128a33edd8900175e3e32c8fcb8f94336b7cc55855f642af0689d2ac1b7af89d6a71481b0d9bf5f30b44fbbab518f01c027fa7eb4a23fdaf34dbbcc5819db2405f5b3071d5dc6dca34a7a04db99ac8bc8ef5eb3b7feb71676065d2188a1a7bd2ede34cecd6d8b15185026ed2d66fa7632a691a1a21947863c42d10a53f91080d709842f5e11713193394095ee98e6d5160462923c4802168d114a990728cccdd720c7afb5e82debf3d9bd7000f5e7b480282230f8028856c11cf91e76545d03ad7ec988f96f123de4e8b6e2ee29338773224e222da9e23a0e035f206802c98eea0031b61d89c1e0253534935152d4cd551b63005aac2c35a8c0b31a12b7412e29fd3408dee0d10a8598356fc9988b65e2f9843313f0c4055d7b2c55ea4430f0b205df7b8c7ee13e3232ca3f13561da71c8fa8837e1f856fab1c3f24d20e5d68767c776abb5a31a0c70875ad5a8d23c2fae5e5ca4090c61b32898c54ea9453db902f27ee714f30d50e1d6212d68b5a00618b92f5a1a21963b4a13846310c5fe99a89f32ac5dd65a0e24a8a834d77602df206390d286ddc69261e592fb7c0e1c4a10b3cbe8829939325f37e46a0efc455af322255e7fa11351599c26683f3a578a052c7c7d2fd3fcb33052e72aca9a229dea58e46e74210049e87fd65257d5963686e3ae2f6b745d4bc510f1fc2a3e57446f364ee535aa6fc8345dd1f6d31832226cc2e71c3afd6cc9d2d3d8125bfc7fe1d108ef3ac1b34987cdeb4cc3dbe0d81dbf7fc0c627f686c61d1f583a2072fedac090c21e10a48e87b63214fb5dc4cd9814122b30470a12d808cf7f6ea32d21b0c8aa231fef36890c832b69ed8f1806229040a35eb7bc87effdc0f4d09a973f9e551e320523477d706d32db230ff2e5b0cdd48dbf2347c55cfd6c4e7fb6cd33582fedda7eaad3cb223ff2b4c3cadf74d4e972f4541044de97df1b683a5ae69cf7343f87e7f66b89b66f3950e1decd91adff350b2837766706685f7e55ac7b8a02033bc0e01c7c20aec2457246eb2226c60c1c485f7df62fece4a32dcc8a18e8c48ce8eb60571ba82032e0ef7d782d3c322b99e0ff0ef80938ec8d8790dad6acbd230058b00779184c8b430c1bae39b5bebec18132ae233f57dfad7bae5216285c32b96ac8db790edc547566cf8fd10f6300479d6e765842c4da8eeb1bc095fc5112bba6c9fb3d2ef123e50d7b470fdeac0a9a752c0f3f4463deea066fed973f188d2b26f205fb93b72c183336fcb7deb4091aff1e39469d9eb02d50749e126acff86e1aac54a87786afd2272d90f7893fcd3bcc352081aeeb19b395da8f25b9be8133ec85bd78b5b0f4ead4a1c084d6c362acffaa43dbc2e2b70014b2a04e3c815b7b926f364e324d6d6ecf8414fd6fe89519fa49eb409a4def278f4162bff38240614d54300976d8387d4b2c7cca833c0d28a434462815e9beb4b17d1b601810e8a720f81d4a1e9fe8e1176869e5524354b9180afb930af29c60a006817b6f86b9bdefc0600872559e1aa8f5d6f333c19798f55de64336f07efcd9e7cf5111273e6b4df49724f49e8ad30bdf2388ad0a5342016e2c6431290d31a2d4d4980fe141a8b86b09dc1852b3710e5b8ac01c16ebe8d0928cccf5e7e262d5def5f261529bbd2f95b862b86cdec70cb424baf227eb601492e6d2f60a4f7ca4bfd86701d8ab320c1c317f63fe3133c166d0f51fb96cf0ed4de900c4e1d2009a29e258dbc2695b653b295bbca05de2b6b71e2cc3fcfad290d0a76c8dc1748134fc36768ed550b28629b8bcf927710afeb1bf7afe01eebcb5b71602664d6aa83a147b9a2f4fcbb2209119d6019b3463b33bf0960df5e2bf5ff712d85886d9c097373d10c7b104db294f2c0b539d446db5f2a83acfac089b87d8b7b7b9297d4a64ace6389430e3a787393e5012fd0a012ac6300a47f0f8df05cd9be1486270750230f2efa05692d2860687312188156147f5085cd34ba2d4318741b2d4d3c4b05108fe5253f5f242bfdf05f205507454849b1e06fbdbe60f705eb277918a1bab4350d5fe35b31a93a731e165694c9b87ad26f814d2472071daa4a4b932234c4f2ce3ca363938ea99888e7d43ac015ee41349e10adaa578b1a84a484a9ce68358aef45113766b0ae8a5d356b1a6bb7755b7302dd943d86a0169fe7baa15bf86738e69d35d216f29aa844f2e865134009e3f9f69e0d917d6c963d52df8f3877251c5b03e11ed7ca31b522ab4a223cae91497a4a4eb7ea6d1c0778d49919675bf2b3cf958e62541fcb9a06c2a5cd930f9b173b146d3703e6481fef211b0843a426cfa36b5810f56da1f2ff08037e92a4ac7e0225646f6a18c2c3c8648c92cc0d619327107abaca365322395cc4862eec22cc7ad41bf4668d6ba27a9e2729bafe00f2ffd4fa48b8b09e6f475c8b102ce1d52c3acd02d7bdee8e65d9a199bb1877cd2317c85f511bc855c6206790eef26c74ad67934e8588b478f3745e74b466b379d1cc79ead9754017021b6ada2bf7a383905c7971bc80a2d0155562d927a0ef5a169a372b031759a78c162bb6af593e71f277781bc4a47a4a9cb2b0068c27eb2ef798bc3b99923bc9da1e04d8348397e38bdb5bcc77071b9759d3f4e3c1b146f4fcffb1f9510d6157d467aef055f00a7e6241155c0990a5ec166b68a81a71c426205514d72656461637465642d70712d7661756c743a617070726f76653a7635594b170036b5e9b05b94dfc6a0e1c00b3f9c6660c240cd6b3f564a699e7815e2244c4a8df769b3a0107faf11ebea2af5f7d4560e5fd4d95331d901e6732919b8eb28bcc1f1e54e92baada56f813751acf029b27e4ee4df9d8f620aad2e2b7786010000000000000001c07afd6141cefad8e2b30ffdff868df0cc8cbafc95be90b64de729b23980fab076be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac7140cf360000000000000000000002",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 32,
+   "test": "vetoed_proposal_never_executes_and_head_skips_it",
+   "accepted": true,
+   "data": "20",
+   "accounts": [
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "5PTcjPeD1vs9PB7hiFUyXtNh6Ex3EWaqfg78CJMQsSP1",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 33,
+   "test": "a_guard_raise_ends_authority_moves_already_open",
+   "accepted": true,
+   "data": "2160ad0713817ea823937b0792ad6b168a2973bce4d3cb159b8d20b6faaf8035860707070707070707070707070707070707070707070707070707070707070707037f0007eba3a5f31cb0b9f3dfa489bcbc6f55bbced1bd2936a246bda5797ae7aef5d5a9020000b7c63fd41b41ecf60db5da1e4561f61480f0d0a7efd74bdbd65bbd6d4b68385202000045ff187f883fcab2948d23fb372086e091cd2914c2acefc7335ea3f24abf8a8102000002010000000000000001a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a101ff02000000000000000000000000000000000000000000000000000000000000000006ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a90000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 33,
+   "test": "a_veto_cancels_an_authority_move_during_the_guard_wait",
+   "accepted": true,
+   "data": "2160ad0713817ea823937b0792ad6b168a2973bce4d3cb159b8d20b6faaf803586070707070707070707070707070707070707070707070707070707070707070703ff0007eba3a5f31cb0b9f3dfa489bcbc6f55bbced1bd2936a246bda5797ae7aef5d5a9020000b7c63fd41b41ecf60db5da1e4561f61480f0d0a7efd74bdbd65bbd6d4b68385202000045ff187f883fcab2948d23fb372086e091cd2914c2acefc7335ea3f24abf8a8102000002010000000000010001a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a101ff02000000000000000000000000000000000000000000000000000000000000000006ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a900008051010000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 34,
+   "test": "a_guard_raise_ends_authority_moves_already_open",
+   "accepted": true,
+   "data": "2216158cdb000000000700000003808051010000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "83P3f8y6mWzLqxQyo8ksK5CZfXuUVoFqPmEGaGfEQLA1",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 35,
+   "test": "draft_write5_creates_writes_and_closes",
+   "accepted": true,
+   "data": "2307000000",
+   "accounts": [
+    {
+     "pubkey": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "BTDwVWNSikFaxhHLiLvoUthcjvjyKoD6ENLv9jvRD2e3",
+     "signer": false,
+     "writable": true
+    }
+   ]
+  },
+  {
+   "tag": 37,
+   "test": "gov_set_governance_guard_unsigned_vault_and_lookalike_pointer",
+   "accepted": false,
+   "data": "25",
+   "accounts": [
+    {
+     "pubkey": "GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "111MqiH3tDg8KtkQYkCteems4APA9GgUsEFQavs8Vb",
+     "signer": true,
+     "writable": false
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 200,
+   "test": "retired_v3_instructions_fail",
+   "accepted": false,
+   "data": "c8",
+   "accounts": []
+  },
+  {
+   "tag": 36,
+   "test": "gov_init_once_by_the_upgrade_authority_only",
+   "accepted": true,
+   "data": "24",
+   "accounts": [
+    {
+     "pubkey": "111WRtzL16SDQNnFFxBJDWKZnYSrdmM9rjhXo9crV4",
+     "signer": true,
+     "writable": true
+    },
+    {
+     "pubkey": "GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "ButLCsEjBtwL4n9ji6Uf4YzhZkfzTnNhrdz5pWt1hEbf",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "3Sh9fpAdJ8PkM2c4mvFmpvwsYUv33wjWE1aRshkR7n5m",
+     "signer": false,
+     "writable": false
+    },
+    {
+     "pubkey": "11111111111111111111111111111111",
+     "signer": false,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 38,
+   "test": "gov_handover_moves_upgrade_rights",
+   "accepted": false,
+   "data": "26",
+   "accounts": [
+    {
+     "pubkey": "GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "111FJo4zLAGU9nzTWa6EnbV4VAmtG4FR8kcokrtZYr",
+     "signer": true,
+     "writable": false
+    }
+   ]
+  },
+  {
+   "tag": 39,
+   "test": "gov_handover_moves_upgrade_rights",
+   "accepted": false,
+   "data": "27",
+   "accounts": [
+    {
+     "pubkey": "GFeU6gtsym7gXLSmAVqLCt44sNQN6pm9nacKuZ5kScQx",
+     "signer": false,
+     "writable": true
+    },
+    {
+     "pubkey": "111FJo4zLAGU9nzTWa6EnbV4VAmtG4FR8kcokrtZYr",
+     "signer": true,
+     "writable": false
+    }
+   ]
+  }
+ ]
+}

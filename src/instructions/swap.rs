@@ -12,40 +12,38 @@
 //! · 13 out_token_program · 14.. route accounts (programs + accounts the route instructions use)
 //! Data: nonce u64 · exec_min_out u64 · n_ix u8 · per ix: prog u8 (index into route accounts) · n_acc u8 · acc idx[n_acc] · len u32 · data
 //!
-//! Version 2 intents (intent.rs, launch-plan/SWAP-V2.md): one proposal = one swap, native SOL and private balances.
-//! Accounts: the 14 fixed · the pre block's keys (exactly, in order) · the deposit template's keys (exactly, in order)
-//! · route accounts. IN_NATIVE: account 6 IS the vault (escrow_in a wrapped-SOL account of the swap authority);
-//! OUT_NATIVE: account 7 IS the vault. The vault must then be writable. The System program (native sides) and the
-//! Rings pool (OUT_PRIVATE) must be somewhere in the account list for their CPIs.
-//! Data: nonce u64 · exec_min_out u64 · fill_len u16 · fill bytes (the pre block's open ranges) · route as above.
-//! Order: checks + lock release → fills → pre block as the vault → fund the escrow → route → minimum → everything back
-//! (native escrows closed to the vault, their rent paid on to the proposer) → OUT_PRIVATE: deposit the whole output
-//! into the vault's own private balance → post-checks → close.
+//! Version 2 intents (intent.rs): one proposal = one swap, native SOL on either side. The Rings private sides are retired.
+//! Accounts: the 14 fixed · route accounts. IN_NATIVE: account 6 IS the vault (escrow_in a wrapped-SOL account of the
+//! swap authority); OUT_NATIVE: account 7 IS the vault. The vault must then be writable. The System program must be in
+//! the account list when a native side is closed.
+//! Data: nonce u64 · exec_min_out u64 · fill_len u16 · route as above. fill_len must be 0: a v2 intent carries no fill.
+//! Order: checks + lock release → fund the escrow → route → minimum → everything back to the vault (native escrows
+//! closed to the vault, their rent paid on to the proposer) → post-checks → close.
+use crate::compat::{AccountInfoExt, find_program_address, sol_log_data};
 use pinocchio::{
-    account_info::AccountInfo,
-    instruction::{AccountMeta, Instruction, Seed, Signer},
-    log::sol_log_data,
-    program::slice_invoke_signed,
-    program_error::ProgramError,
-    pubkey::find_program_address,
-    sysvars::{rent::Rent, Sysvar},
+    AccountView as AccountInfo,
+    instruction::{InstructionAccount as AccountMeta, InstructionView as Instruction},
+    cpi::{Seed, Signer},
+    cpi::invoke_signed_with_slice as slice_invoke_signed,
+    error::ProgramError,
     ProgramResult,
 };
 use pinocchio_system::instructions::Transfer;
 
 use crate::{
     error::VaultError,
-    instructions::execute::{check_keys, invoke_view, post_check, post_check_keys, ready, snapshot, snapshot_keys, write_fills},
-    intent::{check_mint_2022, Intent, Template, FIXED_ACCOUNTS, IN_NATIVE, IN_PRIVATE, MAX_TEMPLATE_KEYS, OUT_NATIVE, OUT_PRIVATE, SWAP_SEED},
-    payload::Fill,
+    instructions::execute::{post_check, ready, snapshot},
+    intent::{check_mint_2022, Intent, FIXED_ACCOUNTS, IN_NATIVE, OUT_NATIVE, SWAP_SEED},
     state::*,
     util::{close_to, now},
+    v5::*,
 };
+use crate::instructions::execute5::{charge_agents, counted_exec};
 
 const MAX_ROUTE_IX: usize = 8;
 
 fn token_amount(a: &AccountInfo) -> Result<u64, ProgramError> {
-    let d = a.try_borrow_data()?;
+    let d = a.try_borrow()?;
     if d.len() < 165 {
         return Err(VaultError::BadIntent.into());
     }
@@ -54,10 +52,10 @@ fn token_amount(a: &AccountInfo) -> Result<u64, ProgramError> {
 
 /// A token account of `mint`, owned (token-owner field) by `owner`, held by `prog`, with no delegate or close authority.
 fn check_token_account(a: &AccountInfo, prog: &[u8; 32], mint: &[u8; 32], owner: &[u8; 32]) -> ProgramResult {
-    if a.owner() != prog {
+    if a.owner_bytes() != prog {
         return Err(VaultError::BadIntent.into());
     }
-    let d = a.try_borrow_data()?;
+    let d = a.try_borrow()?;
     let is_acct = d.len() == 165 || (d.len() > 165 && d[165] == 2);
     if !is_acct || key_at(&d, 0) != mint || key_at(&d, 32) != owner || rd_u32(&d, 72) != 0 || rd_u32(&d, 129) != 0 {
         return Err(VaultError::BadIntent.into());
@@ -67,18 +65,18 @@ fn check_token_account(a: &AccountInfo, prog: &[u8; 32], mint: &[u8; 32], owner:
 
 fn transfer_checked(prog: &AccountInfo, from: &AccountInfo, mint: &AccountInfo, to: &AccountInfo, auth: &AccountInfo,
                     amount: u64, signer: &[Signer]) -> ProgramResult {
-    let decimals = { mint.try_borrow_data()?.get(44).copied().ok_or(VaultError::BadIntent)? };
+    let decimals = { mint.try_borrow()?.get(44).copied().ok_or(VaultError::BadIntent)? };
     let mut data = [0u8; 10];
     data[0] = 12; // TransferChecked
     data[1..9].copy_from_slice(&amount.to_le_bytes());
     data[9] = decimals;
-    let metas = [AccountMeta::writable(from.key()), AccountMeta::readonly(mint.key()), AccountMeta::writable(to.key()), AccountMeta::readonly_signer(auth.key())];
-    slice_invoke_signed(&Instruction { program_id: prog.key(), accounts: &metas, data: &data }, &[from, mint, to, auth], signer)
+    let metas = [AccountMeta::writable(from.address()), AccountMeta::readonly(mint.address()), AccountMeta::writable(to.address()), AccountMeta::readonly_signer(auth.address())];
+    slice_invoke_signed(&Instruction { program_id: prog.address(), accounts: &metas, data: &data }, &[from, mint, to, auth], signer)
 }
 
 /// The rent reserve of a wrapped-SOL token account (is_native = Some(reserve), bytes 109..121). Refuses any other account.
 fn native_reserve(a: &AccountInfo) -> Result<u64, ProgramError> {
-    let d = a.try_borrow_data()?;
+    let d = a.try_borrow()?;
     if d.len() < 165 || rd_u32(&d, 109) != 1 {
         return Err(VaultError::BadIntent.into());
     }
@@ -92,8 +90,8 @@ fn native_held(a: &AccountInfo) -> Result<(u64, u64), ProgramError> {
 }
 
 fn sync_native(prog: &AccountInfo, acct: &AccountInfo) -> ProgramResult {
-    let metas = [AccountMeta::writable(acct.key())];
-    slice_invoke_signed(&Instruction { program_id: prog.key(), accounts: &metas, data: &[17] }, &[acct], &[])
+    let metas = [AccountMeta::writable(acct.address())];
+    slice_invoke_signed(&Instruction { program_id: prog.address(), accounts: &metas, data: &[17] }, &[acct], &[])
 }
 
 /// The vault's public balance of one side: lamports when native, else its token account's amount.
@@ -112,11 +110,24 @@ fn forwarded(native: bool, vault_out: &AccountInfo, before: u64, sent: u64) -> P
 }
 
 fn close_token(prog: &AccountInfo, acct: &AccountInfo, dest: &AccountInfo, auth: &AccountInfo, signer: &[Signer]) -> ProgramResult {
-    let metas = [AccountMeta::writable(acct.key()), AccountMeta::writable(dest.key()), AccountMeta::readonly_signer(auth.key())];
-    slice_invoke_signed(&Instruction { program_id: prog.key(), accounts: &metas, data: &[9] }, &[acct, dest, auth], signer)
+    let metas = [AccountMeta::writable(acct.address()), AccountMeta::writable(dest.address()), AccountMeta::readonly_signer(auth.address())];
+    slice_invoke_signed(&Instruction { program_id: prog.address(), accounts: &metas, data: &[9] }, &[acct, dest, auth], signer)
 }
 
 pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    run(data, accounts, false)
+}
+
+/// ExecuteIntent5 (29), ONE-PUSH-DESIGN-v4.md 1.8, 1.12, 2.1: the same swap on a layout-5 vault. Differences, all in
+/// the checks before any CPI: v5 config and proposal (epoch), the queue head only (head and head_since move, the
+/// proposer entry's open counter is released), and the counted set: H humans always; with fewer than M humans the
+/// agents of B(p) are chosen and charged amount_in of in_mint (out_mint must be in their scope too). Accounts and
+/// data as tag 18. The counted-set charge is the shared code below.
+pub fn process5(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    run(data, accounts, true)
+}
+
+fn run(data: &[u8], accounts: &[AccountInfo], v5: bool) -> ProgramResult {
     if accounts.len() < 14 || data.len() < 17 {
         return Err(ProgramError::NotEnoughAccountKeys);
     }
@@ -127,25 +138,33 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     let t = now()?;
     let nonce_le = nonce.to_le_bytes();
 
-    let buf = buffer.try_borrow_data()?;
-    let (vault, vault_bump, amount_in, min_out, swap_bump, flags, n_pre, n_tm, fill, route_at, fills, n_fill, pre_base) = {
-        let mut cfg = config.try_borrow_mut_data()?;
-        check_config(config.key(), config.owner(), &cfg)?;
-        let p = proposal.try_borrow_data()?;
-        check_proposal(config.key(), &cfg, proposal.owner(), &p)?;
-        check_buffer(proposal.key(), &p, buffer.key(), buffer.owner(), &buf)?;
+    let buf = buffer.try_borrow()?;
+    let (vault, vault_bump, amount_in, min_out, swap_bump, route_at) = {
+        let mut cfg = config.try_borrow_mut()?;
+        let p = proposal.try_borrow()?;
+        if v5 {
+            check_config5(config.owner_bytes(), &cfg)?;
+            check_proposal5(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
+        } else {
+            check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
+            check_proposal(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
+        }
+        check_buffer(proposal.address().as_array(), &p, buffer.address().as_array(), buffer.owner_bytes(), &buf)?;
         ready(&cfg, &p, KIND_INTENT, nonce, recipient, t)?;
         let it = Intent::parse(&buf[BUFFER_HEADER..])?;
+        if v5 {
+            queue5(&mut cfg, &p, &it, nonce, t)?;
+        }
         let vault = *key_at(&cfg, C_VAULT);
-        if vault_ai.key() != &vault {
+        if vault_ai.address().as_array() != &vault {
             return Err(VaultError::InvalidPda.into());
         }
-        let (sa, swap_bump) = find_program_address(&[config.key(), &nonce_le, SWAP_SEED], &crate::ID);
-        if swap_auth.key() != &sa || swap_auth.owner() != &SYSTEM_PROGRAM || swap_auth.data_len() != 0 {
+        let (sa, swap_bump) = find_program_address(&[config.address().as_array(), &nonce_le, SWAP_SEED], &crate::ID);
+        if swap_auth.address().as_array() != &sa || swap_auth.owner_bytes() != &SYSTEM_PROGRAM || swap_auth.data_len() != 0 {
             return Err(VaultError::InvalidPda.into());
         }
-        if in_mint.key() != it.in_mint() || out_mint.key() != it.out_mint() || in_prog.key() != it.in_token_program()
-            || out_prog.key() != it.out_token_program() || in_mint.owner() != in_prog.key() || out_mint.owner() != out_prog.key() {
+        if in_mint.address().as_array() != it.in_mint() || out_mint.address().as_array() != it.out_mint() || in_prog.address().as_array() != it.in_token_program()
+            || out_prog.address().as_array() != it.out_token_program() || in_mint.owner_bytes() != in_prog.address().as_array() || out_mint.owner_bytes() != out_prog.address().as_array() {
             return Err(VaultError::BadIntent.into());
         }
         // A Token-2022 side (version 2 only; Finalize refuses it for version 1): the mint's extensions, read now.
@@ -153,136 +172,105 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
         // route gets no other signature), so a mint field can change mid-swap only if the issuer made this swap's
         // authority its authority, and then a hook or a pause set makes the forwarding transfers fail (all reverts).
         for (m, p, output) in [(in_mint, in_prog, false), (out_mint, out_prog, true)] {
-            if p.key() == &TOKEN_2022_PROGRAM {
-                check_mint_2022(&m.try_borrow_data()?, &sa, output)?;
+            if p.address().as_array() == &TOKEN_2022_PROGRAM {
+                check_mint_2022(&m.try_borrow()?, &sa, output)?;
             }
         }
         // A native side's vault account is the vault itself; its escrow is a wrapped-SOL account of the swap authority.
         let (in_native, out_native) = (it.has(IN_NATIVE), it.has(OUT_NATIVE));
         if in_native {
-            if vault_in.key() != &vault {
+            if vault_in.address().as_array() != &vault {
                 return Err(VaultError::BadIntent.into());
             }
         } else {
-            check_token_account(vault_in, in_prog.key(), in_mint.key(), &vault)?;
+            check_token_account(vault_in, in_prog.address().as_array(), in_mint.address().as_array(), &vault)?;
         }
         if out_native {
-            if vault_out.key() != &vault {
+            if vault_out.address().as_array() != &vault {
                 return Err(VaultError::BadIntent.into());
             }
         } else {
-            check_token_account(vault_out, out_prog.key(), out_mint.key(), &vault)?;
+            check_token_account(vault_out, out_prog.address().as_array(), out_mint.address().as_array(), &vault)?;
         }
-        check_token_account(escrow_in, in_prog.key(), in_mint.key(), &sa)?;
-        check_token_account(escrow_out, out_prog.key(), out_mint.key(), &sa)?;
+        // Every token side is determined by the signed mint/program and the vault,
+        // never by the executor, including private input funding and output delivery.
+        for (account, mint, program, native) in [
+            (vault_in, in_mint, in_prog, in_native),
+            (vault_out, out_mint, out_prog, out_native),
+        ] {
+            if !native {
+                let (ata, _) = find_program_address(&[&vault, program.address().as_array(), mint.address().as_array()], &ASSOCIATED_TOKEN_PROGRAM);
+                if account.address().as_array() != &ata {
+                    return Err(VaultError::BadIntent.into());
+                }
+            }
+        }
+        check_token_account(escrow_in, in_prog.address().as_array(), in_mint.address().as_array(), &sa)?;
+        check_token_account(escrow_out, out_prog.address().as_array(), out_mint.address().as_array(), &sa)?;
         if in_native {
             native_reserve(escrow_in)?;
         }
         if out_native {
             native_reserve(escrow_out)?;
         }
-        if escrow_in.key() == escrow_out.key() || vault_in.key() == vault_out.key() {
+        if escrow_in.address().as_array() == escrow_out.address().as_array() || vault_in.address().as_array() == vault_out.address().as_array() {
             return Err(VaultError::BadIntent.into());
         }
         if exec_min_out < it.min_out() {
             return Err(VaultError::SlippageExceeded.into()); // the executor may only TIGHTEN the members' minimum
         }
-        // Version 2: the executor's bytes for the pre block, then the pre block's and the template's accounts.
-        let (mut n_pre, mut n_tm, mut fill, mut route_at) = (0usize, 0usize, &data[16..16], 16usize);
-        let (mut fills, mut n_fill) = ([Fill::default(); MAX_FILLS], 0usize);
-        if it.version == 2 {
+        // Version 2 keeps the fill_len prefix. The retired Rings pre block took those bytes; a nonempty fill is refused.
+        let route_at = if it.version == 2 {
             if data.len() < 18 {
                 return Err(VaultError::MalformedData.into());
             }
             let fl = rd_u16(data, 16) as usize;
-            if data.len() < 18 + fl + 1 {
+            if fl != 0 || data.len() < 19 {
                 return Err(VaultError::MalformedData.into());
             }
-            fill = &data[18..18 + fl];
-            route_at = 18 + fl;
-            let view = it.pre_view()?;
-            let tmpl = it.template()?;
-            n_pre = view.as_ref().map_or(0, |v| v.n_keys);
-            n_tm = tmpl.as_ref().map_or(0, |t| t.n_acc);
-            if accounts.len() < FIXED_ACCOUNTS + n_pre + n_tm {
-                return Err(ProgramError::NotEnoughAccountKeys);
-            }
-            match &view {
-                Some(view) => {
-                    let (f, total) = view.fills()?;
-                    if fill.len() != total {
-                        return Err(VaultError::MalformedData.into());
-                    }
-                    check_keys(view, &accounts[FIXED_ACCOUNTS..FIXED_ACCOUNTS + n_pre], &vault)?;
-                    (fills, n_fill) = (f, view.n_fill);
-                }
-                None if !fill.is_empty() => return Err(VaultError::MalformedData.into()),
-                None => {}
-            }
-            if let Some(t) = &tmpl {
-                let tm_ai = &accounts[FIXED_ACCOUNTS + n_pre..FIXED_ACCOUNTS + n_pre + n_tm];
-                for i in 0..n_tm {
-                    if tm_ai[i].key() != t.key(i) {
-                        return Err(VaultError::KeyMismatch.into());
-                    }
-                    if t.flags(i) & crate::intent::T_WRITABLE != 0 && !tm_ai[i].is_writable() {
-                        return Err(VaultError::WritableMismatch.into());
-                    }
-                }
-            }
-        }
+            18
+        } else {
+            16
+        };
         // Route accounts never include anything that is the vault's: the router's whole world is the escrow.
-        for a in &accounts[FIXED_ACCOUNTS + n_pre + n_tm..] {
-            let k = a.key();
-            if k == config.key() || k == proposal.key() || k == buffer.key() || k == &vault || k == vault_in.key()
-                || k == vault_out.key() || k == &crate::ID {
+        for a in &accounts[FIXED_ACCOUNTS..] {
+            let k = a.address().as_array();
+            if k == config.address().as_array() || k == proposal.address().as_array() || k == buffer.address().as_array() || k == &vault || k == vault_in.address().as_array()
+                || k == vault_out.address().as_array() || k == &crate::ID {
                 return Err(VaultError::ForbiddenKey.into());
             }
+            // Audit r2 (reviewer): nor any other token account the vault owns or stake account it controls.
+            if crate::instructions::execute::holding(a, &vault, &[])?.is_some_and(|h| h.is_account()) {
+                return Err(VaultError::ForbiddenKey.into());
+            }
+            // V7 B1b (reviewer B1 LOW): the EXEC loader policy (check_loader_accounts) for the route. Never the loader id or
+            // V6's own ProgramData, nor any other ProgramData or Buffer (non-executable, loader-owned). Executable
+            // Program accounts stay allowed: routes name the programs they call.
+            if k == &BPF_LOADER_UPGRADEABLE || k == &OWN_PROGRAM_DATA || (a.owner_bytes() == &BPF_LOADER_UPGRADEABLE && !a.executable()) {
+                return Err(VaultError::LoaderDenied.into());
+            }
         }
-        wr_u64(&mut cfg, C_OPEN_NONCE, 0);
-        (vault, cfg[C_VAULT_BUMP], it.amount_in(), it.min_out(), swap_bump, it.flags, n_pre, n_tm, fill, route_at, fills, n_fill,
-         BUFFER_HEADER + it.pre.0)
+        if !v5 {
+            wr_u64(&mut cfg, C_OPEN_NONCE, 0);
+        }
+        (vault, cfg[C_VAULT_BUMP], it.amount_in(), it.min_out(), swap_bump, route_at)
     };
-    let pre_ai = &accounts[FIXED_ACCOUNTS..FIXED_ACCOUNTS + n_pre];
-    let tm_ai = &accounts[FIXED_ACCOUNTS + n_pre..FIXED_ACCOUNTS + n_pre + n_tm];
-    let route = &accounts[FIXED_ACCOUNTS + n_pre + n_tm..];
-    let (in_native, out_native) = (flags & IN_NATIVE != 0, flags & OUT_NATIVE != 0);
+    let route = &accounts[FIXED_ACCOUNTS..];
 
-    // The executor's bytes into the pre block's open ranges (as ExecuteExec does), then read the payload again.
+    // The route loop needs the intent while the buffer is borrowed again (the config borrow above has ended).
     drop(buf);
-    write_fills(buffer, pre_base, &fills[..n_fill], fill)?;
-    let buf = buffer.try_borrow_data()?;
+    let buf = buffer.try_borrow()?;
     let it = Intent::parse(&buf[BUFFER_HEADER..])?;
-    let pre_view = it.pre_view()?;
-    let tmpl = it.template()?;
+    let (in_native, out_native) = (it.has(IN_NATIVE), it.has(OUT_NATIVE));
 
     let vb = [vault_bump];
-    let v_seeds = [Seed::from(config.key()), Seed::from(VAULT_SEED), Seed::from(&vb)];
+    let v_seeds = [Seed::from(config.address().as_array()), Seed::from(VAULT_SEED), Seed::from(&vb)];
     let v_signer = [Signer::from(&v_seeds)];
     let sb = [swap_bump];
-    let s_seeds = [Seed::from(config.key()), Seed::from(&nonce_le), Seed::from(SWAP_SEED), Seed::from(&sb)];
+    let s_seeds = [Seed::from(config.address().as_array()), Seed::from(&nonce_le), Seed::from(SWAP_SEED), Seed::from(&sb)];
     let s_signer = [Signer::from(&s_seeds)];
     let pre_vin = snapshot(vault_in, &vault)?;
     let pre_vout = snapshot(vault_out, &vault)?;
-    let pre_keys = match &pre_view {
-        Some(v) => snapshot_keys(v, pre_ai, &vault)?,
-        None => [0u8; MAX_KEYS],
-    };
-    let mut pre_tm = [0u8; MAX_TEMPLATE_KEYS];
-    if let Some(t) = &tmpl {
-        for i in 0..n_tm {
-            if t.flags(i) & crate::intent::T_WRITABLE != 0 {
-                pre_tm[i] = snapshot(&tm_ai[i], &vault)?;
-            }
-        }
-    }
-    // The vault's public balance of the input before anything moves (IN_PRIVATE post-check).
-    let in_public_before = if flags & IN_PRIVATE != 0 { public_balance(in_native, vault_in)? } else { 0 };
-
-    // 0. IN_PRIVATE: the members' pre block (a Rings withdrawal to the vault) runs as the vault, as in ExecuteExec.
-    if let Some(v) = &pre_view {
-        invoke_view(v, pre_ai, &v_signer)?;
-    }
 
     // 1. Only amount_in leaves the vault.
     if in_native {
@@ -310,7 +298,7 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
             return Err(VaultError::MalformedData.into());
         }
         let prog = &route[prog_i];
-        if !it.is_router(prog.key()) {
+        if !it.is_router(prog.address().as_array()) {
             return Err(VaultError::NotAllowlisted.into());
         }
         let len = rd_u32(data, accs_end) as usize;
@@ -324,10 +312,10 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
             let ai = route.get(*a as usize).ok_or(VaultError::MalformedData)?;
             // Signer privilege: the swap authority only. Whoever signed the outer transaction (a fee payer, a relay)
             // signs nothing inside the route.
-            metas.push(AccountMeta::new(ai.key(), ai.is_writable(), ai.key() == swap_auth.key()));
+            metas.push(AccountMeta::new(ai.address(), ai.is_writable(), ai.address().as_array() == swap_auth.address().as_array()));
             infos.push(ai);
         }
-        slice_invoke_signed(&Instruction { program_id: prog.key(), accounts: &metas, data: &data[d0..d0 + len] }, &infos, &s_signer)?;
+        slice_invoke_signed(&Instruction { program_id: prog.address(), accounts: &metas, data: &data[d0..d0 + len] }, &infos, &s_signer)?;
         cur = d0 + len;
     }
     if cur != data.len() {
@@ -339,22 +327,15 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     if got < exec_min_out.max(min_out) {
         return Err(VaultError::SlippageExceeded.into());
     }
-    // The vault's public balance of the output before the output arrives (OUT_PRIVATE post-check).
-    let out_public_before = if flags & OUT_PRIVATE != 0 { public_balance(out_native, vault_out)? } else { 0 };
-
     // 4. Everything back to the vault, escrows closed (rent to the proposer, who fronted the proposal). A native
     //    escrow is closed to the vault (all its lamports) and the vault pays the escrow's rent on to the proposer.
-    //    An output that stays public is measured again as it reaches the vault (`forwarded`), each time around the one
-    //    CPI that moves it: rents and the other side also move the vault's lamports. A private output is not: the
-    //    deposit takes all of it out again, and PublicResidual holds the vault's public balance to what it was.
-    let out_public = flags & OUT_PRIVATE == 0;
+    //    The output is measured again as it reaches the vault (`forwarded`), each time around the one CPI that moves
+    //    it: rents and the other side also move the vault's lamports.
     let (out_all, out_rent) = if out_native { native_held(escrow_out)? } else { (token_amount(escrow_out)?, 0) };
     if !out_native && out_all > 0 {
         let before = token_amount(vault_out)?;
         transfer_checked(out_prog, escrow_out, out_mint, vault_out, swap_auth, out_all, &s_signer)?;
-        if out_public {
-            forwarded(false, vault_out, before, out_all)?;
-        }
+        forwarded(false, vault_out, before, out_all)?;
     }
     let (in_left, in_rent) = if in_native { native_held(escrow_in)? } else { (token_amount(escrow_in)?, 0) };
     if !in_native && in_left > 0 {
@@ -363,9 +344,7 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     if out_native {
         let before = vault_out.lamports();
         close_token(out_prog, escrow_out, vault_out, swap_auth, &s_signer)?;
-        if out_public {
-            forwarded(true, vault_out, before, out_all.checked_add(out_rent).ok_or(ProgramError::ArithmeticOverflow)?)?;
-        }
+        forwarded(true, vault_out, before, out_all.checked_add(out_rent).ok_or(ProgramError::ArithmeticOverflow)?)?;
         Transfer { from: vault_out, to: recipient, lamports: out_rent }.invoke_signed(&v_signer)?;
     } else {
         close_token(out_prog, escrow_out, recipient, swap_auth, &s_signer)?;
@@ -377,29 +356,23 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
         close_token(in_prog, escrow_in, recipient, swap_auth, &s_signer)?;
     }
 
-    // 5. OUT_PRIVATE: the whole output into the vault's own private balance, the amount written now.
-    if let Some(t) = &tmpl {
-        deposit(t, tm_ai, out_native, out_all, &v_signer)?;
-    }
-
     // Post-checks: the vault and the swap authority are untouched system accounts; the vault's token accounts kept
     // their owner and gained no delegate.
-    if vault_ai.owner() != &SYSTEM_PROGRAM || vault_ai.data_len() != 0 || swap_auth.owner() != &SYSTEM_PROGRAM || swap_auth.data_len() != 0 {
+    if vault_ai.owner_bytes() != &SYSTEM_PROGRAM || vault_ai.data_len() != 0 || swap_auth.owner_bytes() != &SYSTEM_PROGRAM || swap_auth.data_len() != 0 {
         return Err(VaultError::VaultTampered.into());
     }
-    post_check(vault_in, pre_vin, &vault)?;
-    post_check(vault_out, pre_vout, &vault)?;
-    if it.version == 2 {
-        v2_post_checks(&it, config, pre_view.as_ref(), pre_ai, &pre_keys, tmpl.as_ref(), tm_ai, &pre_tm, &vault,
-                       vault_in, vault_out, in_public_before, in_left, out_public_before)?;
-    }
+    post_check(vault_in, pre_vin, &vault, false)?;
+    post_check(vault_out, pre_vout, &vault, false)?;
 
     let version = it.version;
+    let flags = it.flags;
     drop(buf);
     close_to(proposal, recipient)?;
     close_to(buffer, recipient)?;
     let got_le = got.to_le_bytes();
-    if version == 1 {
+    if v5 {
+        sol_log_data(&[b"PQ5", &[0x08], &nonce_le, &[KIND_INTENT], &amount_in.to_le_bytes(), &got_le, &[version, flags], &out_all.to_le_bytes()]);
+    } else if version == 1 {
         sol_log_data(&[b"PQ4", &[0x08], &nonce_le, &[KIND_INTENT], &amount_in.to_le_bytes(), &got_le]);
     } else {
         sol_log_data(&[b"PQ4", &[0x08], &nonce_le, &[KIND_INTENT], &amount_in.to_le_bytes(), &got_le, &[2, flags], &out_all.to_le_bytes()]);
@@ -407,58 +380,24 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     Ok(())
 }
 
-/// The Rings deposit of the template, with the amount written now: the vault signs; SOL comes from the vault's
-/// lamports, SPL from the vault's token account the template names (Rings pulls it).
+/// ExecuteIntent5's queue and counted-set step (before any CPI; a later failure reverts it with everything else).
 #[inline(never)]
-fn deposit(t: &Template, tm_ai: &[AccountInfo], out_native: bool, amount: u64, v_signer: &[Signer]) -> ProgramResult {
-    let src = t.data();
-    let mut d = [0u8; crate::intent::DEP_SPL_LEN];
-    let n = src.len();
-    if n > d.len() {
-        return Err(VaultError::BadIntent.into());
+fn queue5(cfg: &mut [u8], p: &[u8], it: &Intent, idx: u64, t: i64) -> ProgramResult {
+    let need_agents = counted_exec(cfg, p)?;
+    if idx & LANE_BIT != 0 || p[P5_ADMISSION] != ADMISSION_QUEUE {
+        return Err(VaultError::WrongKind.into());
     }
-    d[..n].copy_from_slice(src);
-    let a = Template::amount_off(out_native);
-    d[a..a + 8].copy_from_slice(&amount.to_le_bytes());
-    let mut metas = std::vec::Vec::with_capacity(t.n_acc);
-    let mut infos = std::vec::Vec::with_capacity(t.n_acc);
-    for i in 0..t.n_acc {
-        let f = t.flags(i);
-        metas.push(AccountMeta::new(t.key(i), f & crate::intent::T_WRITABLE != 0, f & crate::intent::T_SIGNER != 0));
-        infos.push(&tm_ai[i]);
+    if idx != rd_u64(cfg, C_NEXT_EXEC) {
+        return Err(VaultError::NotHead.into());
     }
-    slice_invoke_signed(&Instruction { program_id: &RINGS_POOL, accounts: &metas, data: &d[..n] }, &infos, v_signer)
-}
-
-/// Version 2 post-checks: §6.2 on every writable key of the pre block and the template; the config keeps its rent;
-/// OUT_PRIVATE: the vault's public balance of the output ends exactly where it was before the output arrived
-/// (all of it went private); IN_PRIVATE: what is public of the input is at most what was public before + the unspent input.
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-fn v2_post_checks(it: &Intent, config: &AccountInfo, pre_view: Option<&crate::payload::ExecView>, pre_ai: &[AccountInfo], pre_keys: &[u8; MAX_KEYS],
-                  tmpl: Option<&Template>, tm_ai: &[AccountInfo], pre_tm: &[u8; MAX_TEMPLATE_KEYS], vault: &[u8; 32],
-                  vault_in: &AccountInfo, vault_out: &AccountInfo, in_public_before: u64, in_left: u64, out_public_before: u64) -> ProgramResult {
-    if let Some(v) = pre_view {
-        post_check_keys(v, pre_ai, pre_keys, vault)?;
-        if config.lamports() < Rent::get()?.minimum_balance(CONFIG_SPACE) {
-            return Err(VaultError::ConfigRentViolation.into());
-        }
+    if need_agents {
+        // 1.12 for SWAP: the outflow is amount_in of in_mint; out_mint must also be one of each chosen agent's assets.
+        charge_agents(cfg, p, &[(*it.in_mint(), it.amount_in()), (*it.out_mint(), 0)], t, Some(it.out_mint()))?;
     }
-    if let Some(t) = tmpl {
-        for i in 0..t.n_acc {
-            if t.flags(i) & crate::intent::T_WRITABLE != 0 {
-                post_check(&tm_ai[i], pre_tm[i], vault)?;
-            }
-        }
-    }
-    if it.has(OUT_PRIVATE) && public_balance(it.has(OUT_NATIVE), vault_out)? != out_public_before {
-        return Err(VaultError::PublicResidual.into());
-    }
-    if it.has(IN_PRIVATE) {
-        let cap = in_public_before.checked_add(in_left).ok_or(ProgramError::ArithmeticOverflow)?;
-        if public_balance(it.has(IN_NATIVE), vault_in)? > cap {
-            return Err(VaultError::PublicResidual.into());
-        }
-    }
+    wr_u64(cfg, C_NEXT_EXEC, idx + 1);
+    wr_i64(cfg, C_HEAD_SINCE, t);
+    let j = C_PROPOSER_OPEN + 4 * p[P5_ADMISSION_SLOT] as usize;
+    let open = rd_u32(cfg, j).checked_sub(1).ok_or(ProgramError::ArithmeticOverflow)?;
+    wr_u32(cfg, j, open);
     Ok(())
 }

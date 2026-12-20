@@ -10,7 +10,8 @@
 //! open proposal as a second account, the program tells the two apart. And a member's OPENING of a settings change
 //! (lib.rs, 20; in the number's place the bytes carry OPENING and the vault's count of settings changes) is not taken
 //! while it can still open (below).
-use pinocchio::{account_info::AccountInfo, log::sol_log_data, program_error::ProgramError, ProgramResult};
+use crate::compat::{AccountInfoExt, sol_log_data};
+use pinocchio::{AccountView as AccountInfo, error::ProgramError, ProgramResult};
 
 use crate::{
     error::VaultError,
@@ -32,8 +33,8 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     let sig: &[u8; WOTS_SIG_LEN] = data[1..1 + WOTS_SIG_LEN].try_into().unwrap();
     let msg = &data[1 + WOTS_SIG_LEN..];
 
-    let mut cfg = config.try_borrow_mut_data()?;
-    check_config(config.key(), config.owner(), &cfg)?;
+    let mut cfg = config.try_borrow_mut()?;
+    check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
     if slot >= MAX_MEMBERS || cfg[C_MEMBER_MASK] & (1 << slot) == 0 {
         return Err(VaultError::BadSlot.into());
     }
@@ -41,7 +42,7 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
         return Err(VaultError::UnsupportedScheme.into());
     }
     // The signed bytes are an approval by this seat of this vault on this cluster.
-    if &msg[0..28] != DOMAIN_TAG || msg[28..60] != crate::ID || &msg[60..92] != config.key() || &msg[92..124] != key_at(&cfg, C_VAULT) || msg[209] != CLUSTER || msg[210] as usize != slot {
+    if &msg[0..28] != DOMAIN_TAG || msg[28..60] != crate::ID || &msg[60..92] != config.address().as_array() || &msg[92..124] != key_at(&cfg, C_VAULT) || msg[209] != CLUSTER || msg[210] as usize != slot {
         return Err(VaultError::NotAnApproval.into());
     }
     // An opening that can still open is not taken. A member who signs to open a settings change (lib.rs, 20) signs
@@ -66,9 +67,9 @@ pub fn process(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     let next: [u8; 32] = msg[133..165].try_into().unwrap();
     if open != 0 && rd_u64(msg, MSG_NONCE) == open {
         let proposal = proposal.ok_or(VaultError::ProposalOpen)?;
-        let p = proposal.try_borrow_data()?;
-        check_proposal(config.key(), &cfg, proposal.owner(), &p)?;
-        if msg == approve_message(&crate::ID, config.key(), key_at(&cfg, C_VAULT), &p, slot as u8, &next) {
+        let p = proposal.try_borrow()?;
+        check_proposal(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
+        if msg == approve_message(&crate::ID, config.address().as_array(), key_at(&cfg, C_VAULT), &p, slot as u8, &next) {
             return Err(VaultError::ProposalOpen.into());
         }
     }

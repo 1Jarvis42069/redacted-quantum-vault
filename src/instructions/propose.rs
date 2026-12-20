@@ -4,17 +4,17 @@
 //! The proposer uploads the full instruction set into a buffer; Finalize validates it and freezes
 //! payload_hash = sha256(buffer bytes) on-chain. A proposal says nothing about member keys: each member names
 //! their own next key when they sign (approve.rs).
+use crate::compat::{AccountInfoExt, find_program_address, sol_log_data};
 use pinocchio::{
-    account_info::AccountInfo,
-    instruction::{Seed, Signer},
-    log::sol_log_data,
-    program_error::ProgramError,
-    pubkey::find_program_address,
+    AccountView as AccountInfo,
+    cpi::{Seed, Signer},
+    error::ProgramError,
     ProgramResult,
 };
 
 use crate::{
     error::VaultError,
+    instructions::gov::{is_governance, split_gov},
     intent::Intent,
     payload::{ConfigChange, ExecView},
     state::*,
@@ -41,16 +41,16 @@ fn release_unapproved(config: &AccountInfo, proposal: &AccountInfo, buffer: &Acc
     let [old, old_buffer, recipient] = open else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
-    let mut cfg = config.try_borrow_mut_data()?;
-    check_config(config.key(), config.owner(), &cfg)?;
+    let mut cfg = config.try_borrow_mut()?;
+    check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
     if rd_u64(&cfg, C_OPEN_NONCE) == 0 {
         return Ok(None);
     }
-    let p = old.try_borrow_data()?;
-    check_proposal(config.key(), &cfg, old.owner(), &p)?; // its number is C_OPEN_NONCE, or NonceMismatch
-    let b = old_buffer.try_borrow_data()?;
-    check_buffer(old.key(), &p, old_buffer.key(), old_buffer.owner(), &b)?;
-    if recipient.key() != key_at(&p, P_PROPOSER) {
+    let p = old.try_borrow()?;
+    check_proposal(config.address().as_array(), &cfg, old.owner_bytes(), &p)?; // its number is C_OPEN_NONCE, or NonceMismatch
+    let b = old_buffer.try_borrow()?;
+    check_buffer(old.address().as_array(), &p, old_buffer.address().as_array(), old_buffer.owner_bytes(), &b)?;
+    if recipient.address().as_array() != key_at(&p, P_PROPOSER) {
         return Err(VaultError::WrongRentRecipient.into());
     }
     if p[P_COUNT] != 0 {
@@ -58,7 +58,7 @@ fn release_unapproved(config: &AccountInfo, proposal: &AccountInfo, buffer: &Acc
     }
     // The proposal that goes and the one that comes carry different numbers, so they are different accounts.
     // Checked, not assumed: the caller makes the new ones while the old ones still stand.
-    if [old.key(), old_buffer.key()].iter().any(|k| *k == proposal.key() || *k == buffer.key()) {
+    if [old.address().as_array(), old_buffer.address().as_array()].iter().any(|k| *k == proposal.address().as_array() || *k == buffer.address().as_array()) {
         return Err(VaultError::InvalidPda.into());
     }
     wr_u64(&mut cfg, C_OPEN_NONCE, 0);
@@ -68,6 +68,7 @@ fn release_unapproved(config: &AccountInfo, proposal: &AccountInfo, buffer: &Acc
 /// `by_member`: the device that opens the proposal need not be listed, because the same instruction goes on to
 /// count a member's approval of it and fails as a whole otherwise (lib.rs, ProposeConfigAsMember).
 pub fn process_propose(kind: u8, data: &[u8], accounts: &[AccountInfo], by_member: bool) -> ProgramResult {
+    let (accounts, gov) = split_gov(accounts);
     let [proposer, config, proposal, buffer, _system, open @ ..] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
@@ -89,9 +90,9 @@ pub fn process_propose(kind: u8, data: &[u8], accounts: &[AccountInfo], by_membe
     let t = now()?;
 
     let (mask, time_lock, threshold) = {
-        let cfg = config.try_borrow_data()?;
-        check_config(config.key(), config.owner(), &cfg)?;
-        if !proposer.is_signer() || !(by_member || is_listed_proposer(&cfg, proposer.key())) {
+        let cfg = config.try_borrow()?;
+        check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
+        if !proposer.is_signer() || !(by_member || is_listed_proposer(&cfg, proposer.address().as_array())) {
             return Err(VaultError::NotProposer.into());
         }
         if rd_u64(&cfg, C_OPEN_NONCE) != 0 {
@@ -116,16 +117,16 @@ pub fn process_propose(kind: u8, data: &[u8], accounts: &[AccountInfo], by_membe
     };
 
     let nonce_le = nonce.to_le_bytes();
-    let (p_pda, p_bump) = find_program_address(&[config.key(), &nonce_le], &crate::ID);
-    let (b_pda, b_bump) = find_program_address(&[config.key(), &nonce_le, BUFFER_SEED], &crate::ID);
-    if &p_pda != proposal.key() || &b_pda != buffer.key() {
+    let (p_pda, p_bump) = find_program_address(&[config.address().as_array(), &nonce_le], &crate::ID);
+    let (b_pda, b_bump) = find_program_address(&[config.address().as_array(), &nonce_le, BUFFER_SEED], &crate::ID);
+    if &p_pda != proposal.address().as_array() || &b_pda != buffer.address().as_array() {
         return Err(VaultError::InvalidPda.into());
     }
     let pb = [p_bump];
-    let p_seeds = [Seed::from(config.key()), Seed::from(&nonce_le), Seed::from(&pb)];
+    let p_seeds = [Seed::from(config.address().as_array()), Seed::from(&nonce_le), Seed::from(&pb)];
     create_pda(proposer, proposal, PROPOSAL_SPACE, &[Signer::from(&p_seeds)])?;
     let bb = [b_bump];
-    let b_seeds = [Seed::from(config.key()), Seed::from(&nonce_le), Seed::from(BUFFER_SEED), Seed::from(&bb)];
+    let b_seeds = [Seed::from(config.address().as_array()), Seed::from(&nonce_le), Seed::from(BUFFER_SEED), Seed::from(&bb)];
     create_pda(proposer, buffer, BUFFER_HEADER + payload_len, &[Signer::from(&b_seeds)])?;
     // The replaced proposal's accounts close here, after the last call into the System program and not before it.
     // At every such call the runtime adds up the lamports of this instruction's accounts as it knows them, and it
@@ -140,7 +141,7 @@ pub fn process_propose(kind: u8, data: &[u8], accounts: &[AccountInfo], by_membe
     }
 
     {
-        let mut p = proposal.try_borrow_mut_data()?;
+        let mut p = proposal.try_borrow_mut()?;
         p[P_TYPE] = TYPE_PROPOSAL;
         p[P_BUMP] = p_bump;
         p[P_KIND] = kind;
@@ -153,20 +154,20 @@ pub fn process_propose(kind: u8, data: &[u8], accounts: &[AccountInfo], by_membe
         wr_u64(&mut p, P_NONCE, nonce);
         wr_i64(&mut p, P_CREATED_AT, t);
         wr_i64(&mut p, P_VALID_UNTIL, valid_until);
-        p[P_CONFIG..P_CONFIG + 32].copy_from_slice(config.key());
-        p[P_PROPOSER..P_PROPOSER + 32].copy_from_slice(proposer.key());
-        p[P_BUFFER..P_BUFFER + 32].copy_from_slice(buffer.key());
+        p[P_CONFIG..P_CONFIG + 32].copy_from_slice(config.address().as_array());
+        p[P_PROPOSER..P_PROPOSER + 32].copy_from_slice(proposer.address().as_array());
+        p[P_BUFFER..P_BUFFER + 32].copy_from_slice(buffer.address().as_array());
     }
     {
-        let mut b = buffer.try_borrow_mut_data()?;
+        let mut b = buffer.try_borrow_mut()?;
         b[B_TYPE] = TYPE_BUFFER;
         b[B_BUMP] = b_bump;
         wr_u32(&mut b, B_LEN, payload_len as u32);
-        b[B_PROPOSAL..B_PROPOSAL + 32].copy_from_slice(proposal.key());
+        b[B_PROPOSAL..B_PROPOSAL + 32].copy_from_slice(proposal.address().as_array());
         b[BUFFER_HEADER..BUFFER_HEADER + inline.len()].copy_from_slice(inline);
     }
     {
-        let mut cfg = config.try_borrow_mut_data()?;
+        let mut cfg = config.try_borrow_mut()?;
         wr_u64(&mut cfg, C_OPEN_NONCE, nonce);
         wr_u64(&mut cfg, C_LAST_NONCE, nonce);
     }
@@ -176,12 +177,13 @@ pub fn process_propose(kind: u8, data: &[u8], accounts: &[AccountInfo], by_membe
         if inline.len() != payload_len {
             return Err(VaultError::Incomplete.into());
         }
-        finalize(config, proposal, buffer)?;
+        finalize(config, proposal, buffer, gov)?;
     }
     Ok(())
 }
 
 pub fn process_append(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    let (accounts, gov) = split_gov(accounts);
     let [proposer, config, proposal, buffer] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
@@ -193,13 +195,13 @@ pub fn process_append(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     let chunk = &data[5..];
     let t = now()?;
     let complete = {
-        let cfg = config.try_borrow_data()?;
-        check_config(config.key(), config.owner(), &cfg)?;
-        let mut p = proposal.try_borrow_mut_data()?;
-        check_proposal(config.key(), &cfg, proposal.owner(), &p)?;
-        let mut b = buffer.try_borrow_mut_data()?;
-        check_buffer(proposal.key(), &p, buffer.key(), buffer.owner(), &b)?;
-        if !proposer.is_signer() || key_at(&p, P_PROPOSER) != proposer.key() {
+        let cfg = config.try_borrow()?;
+        check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
+        let mut p = proposal.try_borrow_mut()?;
+        check_proposal(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
+        let mut b = buffer.try_borrow_mut()?;
+        check_buffer(proposal.address().as_array(), &p, buffer.address().as_array(), buffer.owner_bytes(), &b)?;
+        if !proposer.is_signer() || key_at(&p, P_PROPOSER) != proposer.address().as_array() {
             return Err(VaultError::NotProposer.into());
         }
         if p[P_STATUS] != STATUS_UPLOADING {
@@ -224,35 +226,36 @@ pub fn process_append(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
         if !complete {
             return Err(VaultError::Incomplete.into());
         }
-        finalize(config, proposal, buffer)?;
+        finalize(config, proposal, buffer, gov)?;
     }
     Ok(())
 }
 
 pub fn process_finalize(accounts: &[AccountInfo]) -> ProgramResult {
+    let (accounts, gov) = split_gov(accounts);
     let [proposer, config, proposal, buffer] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     {
-        let cfg = config.try_borrow_data()?;
-        check_config(config.key(), config.owner(), &cfg)?;
-        let p = proposal.try_borrow_data()?;
-        check_proposal(config.key(), &cfg, proposal.owner(), &p)?;
-        if !proposer.is_signer() || key_at(&p, P_PROPOSER) != proposer.key() {
+        let cfg = config.try_borrow()?;
+        check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
+        let p = proposal.try_borrow()?;
+        check_proposal(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
+        if !proposer.is_signer() || key_at(&p, P_PROPOSER) != proposer.address().as_array() {
             return Err(VaultError::NotProposer.into());
         }
     }
-    finalize(config, proposal, buffer)
+    finalize(config, proposal, buffer, gov)
 }
 
 /// §2.4: validate the complete payload against this config and freeze it.
-fn finalize(config: &AccountInfo, proposal: &AccountInfo, buffer: &AccountInfo) -> ProgramResult {
-    let cfg = config.try_borrow_data()?;
-    check_config(config.key(), config.owner(), &cfg)?;
-    let mut p = proposal.try_borrow_mut_data()?;
-    check_proposal(config.key(), &cfg, proposal.owner(), &p)?;
-    let b = buffer.try_borrow_data()?;
-    check_buffer(proposal.key(), &p, buffer.key(), buffer.owner(), &b)?;
+fn finalize(config: &AccountInfo, proposal: &AccountInfo, buffer: &AccountInfo, gov: Option<&AccountInfo>) -> ProgramResult {
+    let cfg = config.try_borrow()?;
+    check_config(config.address().as_array(), config.owner_bytes(), &cfg)?;
+    let mut p = proposal.try_borrow_mut()?;
+    check_proposal(config.address().as_array(), &cfg, proposal.owner_bytes(), &p)?;
+    let b = buffer.try_borrow()?;
+    check_buffer(proposal.address().as_array(), &p, buffer.address().as_array(), buffer.owner_bytes(), &b)?;
     if p[P_STATUS] != STATUS_UPLOADING {
         return Err(VaultError::AlreadyFinalized.into());
     }
@@ -264,11 +267,13 @@ fn finalize(config: &AccountInfo, proposal: &AccountInfo, buffer: &AccountInfo) 
     }
     let payload = &b[BUFFER_HEADER..];
     match p[P_KIND] {
-        KIND_EXEC => ExecView::parse(payload)?.validate(config.key(), &cfg, proposal.key(), buffer.key())?,
+        KIND_EXEC => ExecView::parse(payload)?.validate(config.address().as_array(), &cfg, proposal.address().as_array(), buffer.address().as_array(), is_governance(config.address().as_array(), gov)?)?,
         KIND_CONFIG => {
-            ConfigChange::parse(payload)?.apply(config.key(), &cfg)?;
+            if !crate::payload::is_migration(payload)? {
+                ConfigChange::parse(payload)?.apply(config.address().as_array(), &cfg)?;
+            }
         }
-        KIND_INTENT => Intent::parse(payload)?.validate(config.key(), &cfg, proposal.key(), buffer.key())?,
+        KIND_INTENT => Intent::parse(payload)?.validate(config.address().as_array(), &cfg, proposal.address().as_array(), buffer.address().as_array())?,
         _ => return Err(VaultError::WrongKind.into()),
     }
     let hash = sha256(payload);

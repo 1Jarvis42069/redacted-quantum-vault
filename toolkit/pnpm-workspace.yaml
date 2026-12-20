@@ -1,0 +1,68 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Security / hygiene overrides. NOTE: pnpm 11+ reads these from HERE, not from
+# the `pnpm` field in package.json (that field is now ignored) — this is the
+# authoritative location. Only satisfiable pins are listed:
+#   protobufjs ^7.5.6  — patched 7.x line (resolves to 7.6.x). Fixes 3 GHSAs:
+#                        bytes-field code injection, code-gen gadget, option-path
+#                        DoS. Stays on 7.x for @trezor/protobuf compatibility.
+#   underscore ^1.13.8 — unbounded-recursion DoS in _.flatten (under Umbra snarkjs).
+#   uuid ^11.1.1       — single maintained line
+#   bn.js (5.x) ^5.2.3 — maskn(0) DoS fix; only the 5.x line (4.x consumers untouched)
+#   shell-quote ^1.11.0 — quote() command injection (GHSA-pqg4-j6r4-53mv); only via react-native
+#                        devtools under the mobile wallet adapter, never at runtime — pinned anyway
+#   ws / axios / follow-redirects / protobufjs 7.6.5 (12-05, r7/supply/JS-TRIAGE.md): not reachable from
+#                        outside; pinned as hardening (ws: a hostile RPC provider's pings, in the relayer).
+# NOT pinnable (no fixed release exists upstream):
+#   elliptic 6.6.1 (no 6.6.2 published), bigint-buffer 1.1.5 (unmaintained, no
+#   1.1.6 — toBigIntLE overflow needs an attacker-supplied buffer; not reachable
+#   from untrusted input in our paths).
+overrides:
+  protobufjs: '^7.6.5'
+  'ws@>=8.0.0 <8.23.0': '^8.23.1'
+  'ws@>=7.0.0 <7.5.14': '^7.5.14'
+  'axios@>=1.0.0 <1.20.0': '^1.21.0'
+  follow-redirects: '^1.16.2'
+  underscore: '^1.13.8'
+  form-data: '^4.0.6'
+  uuid: '^11.1.1'
+  'bn.js@>=5.0.0': '^5.2.3'
+  shell-quote: '^1.11.0'
+
+# pnpm 11: explicitly skip every build-script postinstall (decided, not pending),
+# so `pnpm install` / the pre-`dev` deps-check stay clean. These deps ship
+# prebuilt binaries or are optional accelerations, so skipping their build
+# scripts is the existing status quo and safe.
+ignoredBuiltDependencies:
+  - '@stellar/stellar-sdk'
+  - bigint-buffer
+  - blake-hash
+  - bufferutil
+  - protobufjs
+  - sharp
+  - tiny-secp256k1
+  - unrs-resolver
+  - usb
+  - utf-8-validate
+
+# pnpm 11.4+ reads allowBuilds (the ignoredBuiltDependencies list above covers
+# older pnpm). false = skip the dep's build script — the decided status quo;
+# these ship prebuilt binaries or are optional accelerations. Without explicit
+# values pnpm scaffolds "set this to true or false" placeholders and FAILS
+# install (ERR_PNPM_IGNORED_BUILDS) — this map is the answer to that prompt.
+allowBuilds:
+  '@stellar/stellar-sdk': false
+  bigint-buffer: false
+  blake-hash: false
+  bufferutil: false
+  protobufjs: false
+  sharp: false
+  tiny-secp256k1: false
+  unrs-resolver: false
+  usb: false
+  utf-8-validate: false
+
+minimumReleaseAgeExclude:
+  - '@raydium-io/raydium-sdk-v2@0.2.69-alpha'

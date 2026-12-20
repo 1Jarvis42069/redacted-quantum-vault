@@ -4,6 +4,8 @@
 
 //! Redacted PQ vault, program v4 (launch-plan/V4-DESIGN.md): an M-of-N multisig whose members sign with
 //! checksummed WOTS one-time keys, executing ANY committed instruction set as a system-owned vault PDA.
+mod compat;
+pub mod hatch;
 pub mod error;
 pub mod instructions;
 pub mod intent;
@@ -11,11 +13,15 @@ pub mod message;
 pub mod payload;
 pub mod state;
 pub mod util;
+pub mod v5;
 
+#[cfg(test)]
+mod core_spec;
 #[cfg(test)]
 pub mod tests;
 
-use pinocchio::{account_info::AccountInfo, entrypoint, program_error::ProgramError, pubkey::Pubkey, ProgramResult};
+use crate::compat::Pubkey;
+use pinocchio::{AccountView as AccountInfo, entrypoint, error::ProgramError, ProgramResult};
 
 use error::VaultError;
 use instructions::*;
@@ -29,6 +35,7 @@ pub const ID: Pubkey = [
 ];
 
 pub mod ix {
+    /// CreateMultisig: retired by v5 (ONE-PUSH-DESIGN-v4.md 1.1, 1.8); new vaults are created with tag 33.
     pub const CREATE_MULTISIG: u8 = 3;
     pub const APPROVE: u8 = 5;
     pub const CANCEL: u8 = 8;
@@ -42,14 +49,34 @@ pub mod ix {
     pub const EXECUTE_INTENT: u8 = 18;
     pub const RETIRE: u8 = 19;
     pub const PROPOSE_CONFIG_AS_MEMBER: u8 = 20;
+    // v5 (ONE-PUSH-DESIGN-v4.md 1.8)
+    pub const PROPOSE5: u8 = 21;
+    pub const APPEND5: u8 = 22;
+    pub const FINALIZE5: u8 = 23;
+    pub const APPROVE5: u8 = 24;
+    pub const VETO5: u8 = 25;
+    pub const EXECUTE_INTENT5: u8 = 29;
+    pub const OPEN_CONFIG5: u8 = 26;
+    pub const EXECUTE_EXEC5: u8 = 27;
+    pub const EXECUTE_CONFIG5: u8 = 28;
+    pub const CANCEL5: u8 = 30;
+    pub const RETIRE5: u8 = 31;
+    pub const ADVANCE5: u8 = 32;
+    pub const CREATE_MULTISIG5: u8 = 33;
+    pub const DRAFT_WRITE5: u8 = 34;
+    pub const DRAFT_CLOSE5: u8 = 35;
+    // GOV-POINTER.md (instructions/gov.rs)
+    pub const INIT_GOVERNANCE: u8 = 36;
+    /// V7 r4 (DESIGN-HANDOVER-SIMPLE.md): the pointer names a new vault, one step of the governance vault's own
+    /// proposal. 38 (CancelOffer), 39 (AcceptGovernance) and 40 (ClaimUpgradeAuthority) are retired: RetiredInstruction.
+    pub const SET_GOVERNANCE: u8 = 37;
 }
 
 entrypoint!(process_instruction);
 
-fn process_instruction(_program_id: &Pubkey, accounts: &[AccountInfo], instruction_data: &[u8]) -> ProgramResult {
+fn process_instruction(_program_id: &pinocchio::Address, accounts: &[AccountInfo], instruction_data: &[u8]) -> ProgramResult {
     let (d, data) = instruction_data.split_first().ok_or(ProgramError::InvalidInstructionData)?;
     match *d {
-        ix::CREATE_MULTISIG => create(data, accounts),
         ix::PROPOSE_EXEC => propose::process_propose(KIND_EXEC, data, accounts, false),
         ix::PROPOSE_CONFIG => propose::process_propose(KIND_CONFIG, data, accounts, false),
         ix::PROPOSE_CONFIG_AS_MEMBER => propose_config_as_member(data, accounts),
@@ -62,7 +89,25 @@ fn process_instruction(_program_id: &Pubkey, accounts: &[AccountInfo], instructi
         ix::EXECUTE_INTENT => execute_intent(data, accounts),
         ix::CANCEL => cancel::process(data, accounts),
         ix::RETIRE => retire_ix(data, accounts),
-        // 4, 6, 7 (v3 single transfer) and 9, 10 (v3 recovery) are retired, as is anything undefined.
+        ix::PROPOSE5 => propose5_ix(data, accounts),
+        ix::APPEND5 => append5_ix(data, accounts),
+        ix::FINALIZE5 => finalize5_ix(accounts),
+        ix::APPROVE5 => approve5_ix(data, accounts),
+        ix::VETO5 => veto5_ix(data, accounts),
+        ix::EXECUTE_EXEC5 => execute5_ix(data, accounts),
+        ix::EXECUTE_INTENT5 => execute_intent5(data, accounts),
+        ix::CREATE_MULTISIG5 => create5_ix(data, accounts),
+        ix::CANCEL5 => cancel5_ix(data, accounts),
+        ix::OPEN_CONFIG5 => open_config5_ix(data, accounts),
+        ix::RETIRE5 => retire5_ix(data, accounts),
+        ix::EXECUTE_CONFIG5 => execute_config5_ix(data, accounts),
+        ix::DRAFT_WRITE5 => draft_write5_ix(data, accounts),
+        ix::DRAFT_CLOSE5 => draft_close5_ix(data, accounts),
+        ix::ADVANCE5 => advance5_ix(data, accounts),
+        ix::INIT_GOVERNANCE => gov::process_init(data, accounts),
+        ix::SET_GOVERNANCE => gov::process_set_governance(data, accounts),
+        // 3 (CreateMultisig, v4 layout: new vaults are v5, tag 33), 4, 6, 7 (v3 single transfer), 9, 10 (v3
+        // recovery) and 38, 39, 40 (the V7 r3 governance offer, accept and claim) are retired, as is anything undefined.
         _ => Err(VaultError::RetiredInstruction.into()),
     }
 }
@@ -70,8 +115,60 @@ fn process_instruction(_program_id: &Pubkey, accounts: &[AccountInfo], instructi
 // Large frames (2,144-byte signatures, 256-byte leaf regions, settings arrays) stay out of the entrypoint's
 // 4 KB SBF stack budget.
 #[inline(never)]
-fn create(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
-    create_multisig::process(data, accounts)
+fn create5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    create5::process(data, accounts)
+}
+#[inline(never)]
+fn propose5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    propose5::process_propose(data, accounts)
+}
+#[inline(never)]
+fn append5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    propose5::process_append(data, accounts)
+}
+#[inline(never)]
+fn finalize5_ix(accounts: &[AccountInfo]) -> ProgramResult {
+    propose5::process_finalize(accounts)
+}
+#[inline(never)]
+fn execute5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    execute5::process(data, accounts)
+}
+#[inline(never)]
+fn retire5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    retire5::process(data, accounts)
+}
+#[inline(never)]
+fn open_config5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    lane5::process_open(data, accounts)
+}
+#[inline(never)]
+fn execute_config5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    lane5::process_execute_config(data, accounts)
+}
+#[inline(never)]
+fn draft_write5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    lane5::process_draft_write(data, accounts)
+}
+#[inline(never)]
+fn draft_close5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    lane5::process_draft_close(data, accounts)
+}
+#[inline(never)]
+fn cancel5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    cancel5::process_cancel(data, accounts)
+}
+#[inline(never)]
+fn advance5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    cancel5::process_advance(data, accounts)
+}
+#[inline(never)]
+fn veto5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    veto5::process(data, accounts)
+}
+#[inline(never)]
+fn approve5_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    approve5::process(data, accounts)
 }
 #[inline(never)]
 fn approve_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
@@ -105,6 +202,10 @@ fn retire_ix(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
 #[inline(never)]
 fn execute_intent(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
     swap::process(data, accounts)
+}
+#[inline(never)]
+fn execute_intent5(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {
+    swap::process5(data, accounts)
 }
 #[inline(never)]
 fn execute_exec(data: &[u8], accounts: &[AccountInfo]) -> ProgramResult {

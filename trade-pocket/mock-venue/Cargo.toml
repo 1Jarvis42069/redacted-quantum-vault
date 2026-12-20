@@ -1,0 +1,13 @@
+[package]
+name = "mock-venue"
+description = "Test-only venue for trade-pocket. Some modes behave, some misbehave on purpose. Never deployed."
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+pinocchio = { version = "=0.10.2", features = ["cpi", "copy"] }

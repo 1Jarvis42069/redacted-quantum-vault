@@ -1,0 +1,14 @@
+{
+  "name": "@redacted-usd/vault-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local stdio MCP servers over the pq-vault CLI (Track D-T3) and the pq-trader CLI (trading key): one tool per CLI command.",
+  "type": "module",
+  "bin": {
+    "pq-vault-mcp": "./src/server.ts",
+    "pq-trader-mcp": "./src/trader-server.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

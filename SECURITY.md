@@ -10,6 +10,12 @@ rules.
 > **Status: not externally audited.** It has had internal adversarial review
 > rounds only. The program is live on mainnet, so keep real balances small until
 > the code has survived public review and time without incident.
+
+> **Read this first (2026-12-20).** This file was written for the program before the upgrade at mainnet
+> slot 483544698 (2026-12-19). The scope, the invariants and the reporting rules still apply. The instruction
+> table and the governance items are not yet updated: the live program adds the version-5 instructions and
+> InitGovernance and the governance pointer (`src/lib.rs`), and a governance vault no longer has a 7-day minimum time
+> lock (`src/state.rs`). Where this file and the code disagree, the code wins.
 >
 > **The program can be upgraded by one classical key today** (see invariant 9).
 > Until that changes, an M-of-N vault on this program is only as safe as that
@@ -317,8 +323,6 @@ invariant is still a finding.
   open and cancel but cannot authorize a spend.
 - **The executor keeps the surplus above `min_out`.** Members set `min_out`.
 - **Open mode disables the allowlist** for that vault. The members chose it.
-- **A governance upgrade waits at least 7 days**, so there is no emergency
-  patch.
 - **Relay caps are global** and there is no per-client rate limit yet (open
   issue 25). One client can fill them and lock out other users of the relay.
   The vault itself works without the relay for members whose device can pay

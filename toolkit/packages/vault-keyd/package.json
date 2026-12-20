@@ -1,0 +1,11 @@
+{
+  "name": "@redacted-usd/vault-keyd",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Desktop key store for one seat shared by the member's UI and agent (ONE-PUSH-DESIGN-v4.md 2.7, property K1).",
+  "type": "module",
+  "main": "./src/client.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

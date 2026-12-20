@@ -38,3 +38,34 @@ pub fn approve_message(program_id: &[u8; 32], config: &[u8; 32], vault: &[u8; 32
     m[210] = slot;
     m
 }
+
+// ---- v6 message (ONE-PUSH-DESIGN-v4.md 1.7): 245 bytes, fixed ----
+pub const MSG6_LEN: usize = 245;
+pub const VOTE_DOMAIN: &[u8; 25] = b"redacted-pq-vault:vote:v6";
+pub const ACTION_APPROVE: u8 = 1;
+pub const ACTION_VETO: u8 = 2;
+pub const ACTION_OPEN_CONFIG: u8 = 3;
+pub const ACTION_BURN: u8 = 4;
+
+/// The 1.7 table, field by field. Every v5 handler rebuilds what was signed through this one function.
+#[allow(clippy::too_many_arguments)]
+pub fn vote_message(action: u8, program: &[u8; 32], config: &[u8; 32], vault: &[u8; 32], cluster: u8, epoch: u32, digest: &[u8; 32], idx: u64,
+    kind: u8, payload_hash: &[u8; 32], valid_until: i64, seat: u8, seat_epoch: u32, next: &[u8; 32]) -> [u8; MSG6_LEN] {
+    let mut m = [0u8; MSG6_LEN];
+    m[0..25].copy_from_slice(VOTE_DOMAIN);
+    m[25] = action;
+    m[26..58].copy_from_slice(program);
+    m[58..90].copy_from_slice(config);
+    m[90..122].copy_from_slice(vault);
+    m[122] = cluster;
+    m[123..127].copy_from_slice(&epoch.to_le_bytes());
+    m[127..159].copy_from_slice(digest);
+    m[159..167].copy_from_slice(&idx.to_le_bytes());
+    m[167] = kind;
+    m[168..200].copy_from_slice(payload_hash);
+    m[200..208].copy_from_slice(&valid_until.to_le_bytes());
+    m[208] = seat;
+    m[209..213].copy_from_slice(&seat_epoch.to_le_bytes());
+    m[213..245].copy_from_slice(next);
+    m
+}
