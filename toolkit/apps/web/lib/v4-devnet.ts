@@ -3,7 +3,7 @@ import { VAULT_LOCALNET } from "../../../packages/vault-sdk/src/local-deployment
 // Devnet, on this Mac only: reads fall back to the public devnet endpoint, and the local relay hands out devnet SOL
 // and test tokens and plays the market for swaps. Mainnet, everywhere else: no relay and no shared endpoint, every
 // read and send goes through the member's own RPC. The members' keys and the vault's secrets are in lib/v4-session.
-import { cool, coolFor, retryAfterMs } from "@/lib/rpc-cool";
+import { rpcFetch } from "@/lib/rpc-cool";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as v4 from "@/lib/pq-vault-v4";
@@ -50,19 +50,12 @@ export const slotsOf = (mask: number) => Array.from({ length: v4.MAX_MEMBERS }, 
 export { retryAfterMs } from "@/lib/rpc-cool";
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   if (!RPC) throw new Error("Connect your own RPC first");
-  for (let a = 0; ; a++) {
-    await cool();
-    const r = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-    if (r.status === 429) {
-      const ms = retryAfterMs(r.headers.get("retry-after"), a);
-      coolFor(ms);
-      if (a < 4) continue; // a longer ask than COOL_MAX_MS is not retried early: the retry's cool() fails at once
-      throw new Error("the RPC is refusing requests for now (429, too many requests): try again in a minute, or use your own RPC");
-    }
-    const j = await r.json();
-    if (j.error) throw new Error(j.error.message);
-    return j.result as T;
-  }
+  // Paced, cool-down shared, 429 retried up to 4 times (lib/rpc-cool rpcFetch); a longer ask than COOL_MAX_MS fails at once.
+  const r = await rpcFetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  if (r.status === 429) throw new Error("the RPC is refusing requests for now (429, too many requests): try again in a minute, or use your own RPC");
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.message);
+  return j.result as T;
 }
 type Acct = { data: [string, string]; lamports: number; owner: string } | null;
 /** getMultipleAccounts in pieces of 100, the most one call takes. */

@@ -15,11 +15,13 @@ the V7 r3 DeFi tools `vault_propose-ixs` (any DeFi as one proposal: `ixs` is the
 `@file` form is refused over MCP), `vault_stake`, `vault_unstake`, `vault_withdraw-stake`, `vault_jito-deposit`,
 `vault_jito-withdraw`, `vault_kamino-deposit`, `vault_kamino-borrow`, `vault_kamino-repay`, `vault_kamino-withdraw`
 (see docs/AGENT-GUIDE.md section 7a), and the rest), generated from the CLI's `OPTIONS`: a new CLI command is a new tool with no change here. The exception
-is the CLI's `OPERATOR_ONLY` list: `pocket-add`, `pocket-set-limits`, `pocket-remove` (each hot pocket's limits are its
-owner's setting, edited by the operator on the command line only, so an agent cannot add a pocket or raise its own
-refill limits) and `trade-pocket-create`, `trade-pocket-venues`, `trade-pocket-trader`, `trade-pocket-feed`,
-`trade-pocket-risk`, `trade-pocket-deposit` (proposals that widen what the hot trading key can do), and
-`governance-init` (signed once by the vault program's upgrade key, the operator's). The trading key's
+is the CLI's `OPERATOR_ONLY` list: `governance-init` (signed once by the vault program's upgrade key, the operator's).
+Since 2026-12-20 the pocket commands are tools too (`vault_pocket-add`, `vault_pocket-set-limits`,
+`vault_pocket-remove`, and the trading pocket proposals `vault_trade-pocket-create`, `vault_trade-pocket-venues`,
+`vault_trade-pocket-trader`, `vault_trade-pocket-feed`, `vault_trade-pocket-risk`, `vault_trade-pocket-deposit`): a person tells their agent what pocket they want and it adds
+it. `vault_pocket-add` with `new-key` makes a debit card pocket's own key in the Keychain. Each refill is an ordinary
+proposal the members approve, sent with a public tag `pocket:<kind> <address>` (the kind, never the name) so the
+vault's site shows the pocket on every device. The trading key's
 own CLI, `pq-trader` (`node packages/vault-sdk/src/trader-cli.ts`), is the second server here (see "pq-trader" below). Each option is a string argument;
 `--yes` is the boolean `send` (false, the default, is a dry run: nothing signed or sent). A call returns the CLI's
 output as text, `isError` when the CLI exits non-zero.
@@ -33,7 +35,8 @@ Guardrails, as the tool descriptions state them:
   back unchanged.
 - Pool pause, resume and fee wallet steps (ops 57, 58, 66) read in words only with `"pool": { "program": "<id>" }` in
   the settings (vault-keyd: `--pool-program`), checked against the pool's Config. A step marked ✗ is approved by no
-  one, and the agent never approves a pool governance step: the member approves it at the desktop or on the vault page.
+  one, and the agent approves a pool governance step only with a full seat (vault-keyd `set-full-seat`, turned on by the
+  vault owner at the desktop); otherwise the member approves it at the desktop or on the vault page.
 
 ## Config
 

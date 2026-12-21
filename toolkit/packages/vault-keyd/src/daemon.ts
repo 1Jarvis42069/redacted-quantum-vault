@@ -238,11 +238,32 @@ export async function startDaemon(o: DaemonOptions) {
     if (hw === null) { hw = st0.pending ? st0.pending.index : st0.index - 1; o.highWater.write(hw); }
     const setHw = (i: number) => { if (i > hw!) { o.highWater.write(i); hw = i; } };
     const rolledBack = (i: number) => new Error(`state.json's index ${i} is below the key store's high-water mark ${hw} (kept in the Keychain): this journal was put back from a copy or edited, and a key at or below the mark may already be published. Never resume it: make a fresh chain (restore) in a new directory`);
-    const pausedFile = join(dir, "agent-paused"), budgetFile = join(dir, "agent-budget.json"), spendFile = join(dir, "agent-spend.json");
+    const pausedFile = join(dir, "agent-paused"), fullFile = join(dir, "agent-full-seat"), fullSetFile = join(dir, "agent-full-seat-settings"), budgetFile = join(dir, "agent-budget.json"), spendFile = join(dir, "agent-spend.json");
     // Pause, budget and spend are read from their files once, at start, and held here: a process that edits the files
     // while the store runs changes nothing (audit r1). The files only carry them across a restart, and a restart needs
     // the chain key, which the Keychain gives only on the member's Allow (restore.ts).
     let paused = existsSync(pausedFile);
+    // owner 2026-12-20 ("if an agent has a full seat, they have a full seat. That should be whoever sets up the vault's
+    // preference"): a FULL seat, set from the desktop UI only and never by default, lets the agent approve what a person
+    // at this seat can (an upgrade, a key move, a governance or trading pocket step it can read) with no desktop tap.
+    // Every refusal that is not about who approves still holds: unreadable or ✗ steps, the last key, the key reserve, a
+    // second copy, and the X-1 count of keys spent unasked in 24 h. Settings changes (members, threshold, time lock) are a
+    // second choice on top (owner 2026-12-21: "That should be a choice. if you want your full seat agent to be able to change
+    // settings you can click it on"); BURN never goes unasked (it only spends keys).
+    // reviewer2-21 M1: a file found at start (planted, or a copy put back after the owner turned it off) is asked about
+    // again at the desktop before it counts; a decline removes it.
+    // reviewer2-21 N1/N2: settings are asked as their own question, and whatever is dropped is written to requests.log.
+    const startLog = (e: object) => appendFileSync(join(dir, "requests.log"), JSON.stringify({ at: new Date().toISOString(), origin: "start", ...e }) + "\n", { mode: 0o600 });
+    let fullSeat = existsSync(fullFile), fullSettings = fullSeat && existsSync(fullSetFile);
+    if (fullSeat && !(await o.confirm(`The key store starts with seat ${seat}'s agent on a FULL seat (it approves what it can read with no tap here): keep it?`))) {
+      fullSeat = false; fullSettings = false; rmSync(fullFile, { force: true }); rmSync(fullSetFile, { force: true });
+      startLog({ op: "full-seat", ok: false, why: "not kept at start: the agent's full seat is off" });
+    }
+    if (fullSettings && !(await o.confirm(`The key store starts with seat ${seat}'s agent ALSO allowed to change settings (add or remove members, change the threshold or time lock) with no tap here: keep that?`))) {
+      fullSettings = false; rmSync(fullSetFile, { force: true });
+      startLog({ op: "full-seat-settings", ok: false, why: "not kept at start: settings changes ask again" });
+    }
+    if (!fullSeat) rmSync(fullSetFile, { force: true });
     let budgetNow: AgentBudget = existsSync(budgetFile) ? JSON.parse(readFileSync(budgetFile, "utf8")) : {};
     let spendNow: Spend[] = existsSync(spendFile) ? JSON.parse(readFileSync(spendFile, "utf8")) : [];
     // X-1: when each unattended signature spent a new key (ms), kept like the spend rows.
@@ -395,11 +416,11 @@ export async function startDaemon(o: DaemonOptions) {
         // V7 r2 (reviewer C): a pool governance step that is ✗ (no pool program set, another program, a Config that is not read
         // or names another vault, a wallet the pool refuses) is approved by no one here; a clean one only at the desktop.
         if (verb === "APPROVE" && body!.govBlocked) throw new Error(`proposal #${idx} has ${body!.govBlocked} pool governance step(s) marked ✗ (${body!.words.slice(0, 500)}): this store does not approve it`);
-        if (verb === "APPROVE" && body!.gov && origin === "agent") throw new Error(`proposal #${idx} has ${body!.gov} pool governance step(s) (pause, resume, fee wallet, value cap, Float, fee, proof suite or deadline) or governance handover step(s): the agent may not approve it; approve it at the desktop or on the vault page`);
+        if (verb === "APPROVE" && body!.gov && origin === "agent" && !fullSeat) throw new Error(`proposal #${idx} has ${body!.gov} pool governance step(s) (pause, resume, fee wallet, value cap, Float, fee, proof suite or deadline) or governance handover step(s): the agent may not approve it; approve it at the desktop or on the vault page`);
         if (verb === "APPROVE" && body!.blocked) throw new Error(`proposal #${idx} has ${body!.blocked} trading pocket step(s) that move tokens, SOL or rent out of the pocket to an account that is not the vault's own (✗): this store does not approve it`);
         // r28 I-1: a trading pocket step that widens the hot key (⚠) stays a vault-page decision: the agent never gets an
         // approval for it, and the desktop is told to read it in full there (the dialog may be cut)
-        if (verb === "APPROVE" && body!.flags && origin === "agent") throw new Error(`proposal #${idx} has ${body!.flags} warning(s) on trading pocket steps (what widens the hot trading key or pays elsewhere than the vault): the agent may not approve it; approve it from the vault page`);
+        if (verb === "APPROVE" && body!.flags && origin === "agent" && !fullSeat) throw new Error(`proposal #${idx} has ${body!.flags} warning(s) on trading pocket steps (what widens the hot trading key or pays elsewhere than the vault): the agent may not approve it; approve it from the vault page`);
         const words = body ? body.words + (body.unread ? " (read those steps on the vault page before you allow this)" : "") + (body.flags ? " (read the ⚠ steps in full on the vault page before you allow this)" : "") : "its payload could not be read here";
         // V7 r1 C1-M1 (reviewer): a dialog cut at DIALOG_STEPS can hide the very ⚠ step (a new trading key after many small
         // payments). A widening step is then approved from the vault page only, from either socket.
@@ -455,14 +476,14 @@ export async function startDaemon(o: DaemonOptions) {
       let unattendedWords: string | undefined;
       if (origin === "agent") {
         if (paused) throw new Error("the agent is paused in the key store");
-        const sp = await simplePayment(m);
+        const sp = fullSeat ? null : await simplePayment(m); // a full seat is not held to the payment budget (reviewer2-21 M3)
         if (sp) { unattended = sp.decl; unattendedWords = sp.words; }
       }
       // X-1 (audit round 1): a message that takes a NEW key (not a retry of the reserved one) is checked against the keys
       // left. Low on keys (the site's rule, never below 1): nothing is unattended, and the dialog says so first. The last
       // key signs only this seat's own renewal; the desktop UI alone may say `lastKey` to spend it on something else.
       const left0 = n - s0.index;
-      let keyNote = "";
+      let keyNote = "", reserveAsk = false;
       if (!s0.pending && left0 >= 1 && left0 <= sdk.lowKeys(n)) {
         unattended = null;
         keyNote = `⚠ ${left0} one-time keys left on this seat: renew it soon (a settings change that seats it anew). `;
@@ -475,9 +496,10 @@ export async function startDaemon(o: DaemonOptions) {
       if (!s0.pending && (m[25] === sdk.ACTION_APPROVE || m[25] === sdk.ACTION_OPEN_CONFIG) && sdk.underReserve(left0)) {
         if (!(await reserveExit(m, change))) throw new Error(sdk.reserveRefusal(left0));
         unattended = null; // a way out is always asked on the desktop
+        reserveAsk = true;
       }
       // X-1: a cap on the keys the budget may spend in 24 h. Over it the desktop is asked, told why.
-      if (unattended && !s0.pending && recentSigns().length >= UNATTENDED_MAX_PER_DAY) {
+      if ((unattended || (origin === "agent" && fullSeat)) && !s0.pending && recentSigns().length >= UNATTENDED_MAX_PER_DAY) { // reviewer2-21 L3: say why
         unattended = null;
         keyNote += `⚠ The agent already signed ${UNATTENDED_MAX_PER_DAY} times unattended in the last 24 h. `;
       }
@@ -498,11 +520,11 @@ export async function startDaemon(o: DaemonOptions) {
         stillOpen.add(`${x.idx}:${x.ph}`);
       }
       const kept = (x: Spend) => inWindow(x) || stillOpen.has(`${x.idx}:${x.ph}`);
-      if (unattended) {
+      if (unattended || (origin === "agent" && fullSeat && m[25] === sdk.ACTION_APPROVE)) { // reviewer2-21 M2: a full seat asks on a second copy too
         const idx = sdk.dv(m).getBigUint64(159, true).toString(), ph = hex(m.subarray(168, 200));
         for (const x of spent().filter((x) => x.ph === ph && x.idx !== idx && kept(x))) {
           if (closedTwins.has(x.idx)) continue;
-          const p = await o.proposalView!(BigInt(x.idx)).then((v) => v, () => undefined);
+          const p = o.proposalView ? await o.proposalView(BigInt(x.idx)).then((v) => v, () => undefined) : undefined; // no reader: counts as open (reviewer2-21 N5)
           if (p === null || (p && (p.status !== sdk.STATUS_ACTIVE || !eq(p.payloadHash, m.subarray(168, 200))))) { closedTwins.add(x.idx); continue; }
           unattended = null; dupNote = `⚠ Proposal #${x.idx} with this same payload was already allowed (from the budget or at the desktop) and is still open: this looks like a second copy. `;
           break;
@@ -510,19 +532,25 @@ export async function startDaemon(o: DaemonOptions) {
       }
       // Every signature that is not an agent payment within budget asks at the desktop, from the UI socket too: a
       // process that reaches ui.sock as the member's user then still needs the member's Allow (audit r1).
+      // A full seat (above): no tap, but only where nothing else asks the desktop, and within the X-1 count.
+      const settingsStep = m[25] === sdk.ACTION_OPEN_CONFIG || (m[25] === sdk.ACTION_APPROVE && m[167] === sdk.KIND_CONFIG);
+      const full = origin === "agent" && fullSeat && (!settingsStep || fullSettings) && m[25] !== sdk.ACTION_BURN
+        && !unattended && !again && !keyNote && !dupNote && !reserveAsk && !s0.pending && recentSigns().length < UNATTENDED_MAX_PER_DAY;
       if (!unattended && !again) {
         const words = await describe(m, change, origin);
         // the second-copy warning first, never after a cut step list (audit r20, reviewer L)
-        if (!(await o.confirm(`${origin === "agent" ? "Your agent asks" : "The desktop asks"}: ${keyNote}${dupNote}${words}`))) throw new Error("declined at the desktop");
+        if (!full && !(await o.confirm(`${origin === "agent" ? "Your agent asks" : "A program on this computer asks (the desktop UI socket; it may be your agent: if you did not just ask for this yourself, Refuse)"}: ${keyNote}${dupNote}${words}`))) throw new Error("declined at the desktop");
         if (origin === "agent" && paused) throw new Error("the agent is paused in the key store"); // paused while the dialog was up
       }
       await poll(true);
       // How the signature was allowed, for requests.log: the desktop UI itself, the agent's budget, or a desktop tap.
-      const via = origin === "ui" ? "ui" : unattended ? "budget" : again ? "again" : "tap";
+      const via = origin === "ui" ? "ui" : unattended ? "budget" : full ? "full-seat" : again ? "again" : "tap";
       return locked(() => {
         // Again under the lock (reviewer r2 client L): a pause that lands while this request waited on the chain reads (or the
         // lock) still stops it, so no agent signature is released after the member paused the agent.
         if (origin === "agent" && paused) throw new Error("the agent is paused in the key store");
+        // reviewer2-21 L1: a full seat taken back while this request waited is not used
+        if (full && (!fullSeat || (settingsStep && !fullSettings))) throw new Error("the agent's full seat was taken back: ask again");
         const s = readState(dir), h = sha256hex(m);
         let debit = () => {};
         if (unattended) { // the 24 h budget, under the lock; a proposal counts once however often it is signed
@@ -545,6 +573,9 @@ export async function startDaemon(o: DaemonOptions) {
           // reviewer client M, reviewer L, reviewer SDK L).
           const idx = sdk.dv(m).getBigUint64(159, true).toString(), ph = hex(m.subarray(168, 200)), now = Date.now();
           const keep = spent().filter(kept);
+          // reviewer2-21 M2: the same twin check under the lock, so two copies asked at once cannot both pass unasked
+          const twin = full ? keep.find((x) => x.ph === ph && x.idx !== idx && !closedTwins.has(x.idx)) : undefined;
+          if (twin) throw new Error(`proposal #${twin.idx} with this same payload was already allowed and is still open: approve this copy from the desktop`);
           if (!keep.some((x) => x.idx === idx && x.ph === ph)) debit = () => { const next = [...keep, { idx, ph, asset: "", amount: "0", at: now }]; writeAtomic(spendFile, JSON.stringify(next)); spendNow = next; };
         }
         if (s.pending) {
@@ -566,7 +597,7 @@ export async function startDaemon(o: DaemonOptions) {
         // message be released again, by the agent's retry or the UI's pending read, with no row). A crash between them
         // charges the budget for a signature never released: fail-closed, it frees itself when the window passes.
         debit();
-        if (unattended) { const next = [...recentSigns(), Date.now()]; writeAtomic(signsFile, JSON.stringify(next)); signsNow = next; } // X-1: a key spent unattended, counted before it exists
+        if (unattended || full) { const next = [...recentSigns(), Date.now()]; writeAtomic(signsFile, JSON.stringify(next)); signsNow = next; } // X-1: a key spent unattended, counted before it exists
         if (o.testCrashAt === "after-debit") process.kill(process.pid, "SIGKILL"); // test hook: between the row and the journal (audit r14, reviewer SDK L)
         writeState(dir, { ...s, index: i, pending: { index: i, hash: h, origin, at: new Date().toISOString(), message: hex(m) } }); // journal, fsynced
         setHw(i); // the Keychain mark, before the signature exists (owner 11-22 item 1 B)
@@ -577,7 +608,7 @@ export async function startDaemon(o: DaemonOptions) {
 
     const status = () => {
       const s = readState(dir);
-      return { seat, config, index: s.index, keysLeft: n - s.index, keysLow: n - s.index <= sdk.lowKeys(n), agentPaused: paused,
+      return { seat, config, index: s.index, keysLeft: n - s.index, keysLow: n - s.index <= sdk.lowKeys(n), agentPaused: paused, agentFullSeat: fullSeat, agentFullSettings: fullSettings,
         onChain: onChain === null ? "unknown" : onChain < 0 ? "not on this chain" : `link ${onChain}`,
         pending: s.pending && { index: s.pending.index, hash: s.pending.hash, origin: s.pending.origin, at: s.pending.at, rule: PENDING_RULE } };
     };
@@ -614,7 +645,7 @@ export async function startDaemon(o: DaemonOptions) {
           for (const [k, v] of Object.entries(b as Record<string, { periodSecs?: unknown }>)) {
             if (v.periodSecs !== undefined && !(typeof v.periodSecs === "string" && /^[1-9]\d{0,9}$/.test(v.periodSecs))) throw new Error(`budget for ${k}: periodSecs as a decimal string`);
           }
-          if (!(await o.confirm(`The desktop asks: set seat ${seat}'s agent budget to ${json(b)}`))) throw new Error("declined at the desktop");
+          if (!(await o.confirm(`A program on this computer asks (it may be your agent: if you did not just ask for this yourself, Refuse): set seat ${seat}'s agent budget to ${json(b)}`))) throw new Error("declined at the desktop");
           writeAtomic(budgetFile, JSON.stringify(b));
           budgetNow = b as AgentBudget;
           return { budget: b };
@@ -623,10 +654,27 @@ export async function startDaemon(o: DaemonOptions) {
           if (origin !== "ui") throw new Error("only the desktop UI pauses or resumes the agent");
           if (req.op === "pause-agent") { paused = true; writeFileSync(pausedFile, "", { mode: 0o600 }); }
           else {
-            if (!(await o.confirm(`The desktop asks: resume seat ${seat}'s agent`))) throw new Error("declined at the desktop");
+            if (!(await o.confirm(`A program on this computer asks (it may be your agent: if you did not just ask for this yourself, Refuse): resume seat ${seat}'s agent`))) throw new Error("declined at the desktop");
             rmSync(pausedFile, { force: true }); paused = false;
           }
           return { agentPaused: paused };
+        // reviewer2-21 (agent-seat review): these three seat controls arrive on ui.sock, which a shell agent on this computer
+        // can reach too, so their prompts never say the desktop asked.
+        case "set-full-seat": { // owner 2026-12-20/21: the vault owner's choice, from the desktop UI only; each "on" asks at the desktop
+          if (origin !== "ui") throw new Error("only the desktop UI sets whether the agent has a full seat");
+          const on = (req as { on?: unknown }).on, settings = (req as { settings?: unknown }).settings ?? false;
+          if (typeof on !== "boolean") throw new Error("on: true or false");
+          if (typeof settings !== "boolean") throw new Error("settings: true or false");
+          if (settings && !on) throw new Error("settings changes come on top of a full seat: turn the full seat on with them");
+          if (!on) { fullSeat = false; fullSettings = false; rmSync(fullSetFile, { force: true }); rmSync(fullFile, { force: true }); } // reviewer2-21 L2: memory first
+          else {
+            if ((!fullSeat || (settings && !fullSettings)) && !(await o.confirm(`A program on this computer asks (it may be your agent: if you did not just ask for this yourself, Refuse): give seat ${seat}'s agent a FULL seat. It then approves, with no tap here, everything this seat can approve that it can read: payments of any size (no budget), program upgrades, moves of a program's upgrade key, governance handovers, pool and trading pocket settings, and vetoes of open proposals${settings ? ". ALSO SETTINGS CHANGES: it may add or remove members and change the threshold or time lock" : ". Settings changes (members, threshold, time lock) still ask here"}. A second copy of a proposal, low keys and more than ${UNATTENDED_MAX_PER_DAY} signatures in 24 h still ask. Allow only for an agent you trust as you trust yourself`))) throw new Error("declined at the desktop");
+            writeFileSync(fullFile, "", { mode: 0o600 });
+            if (settings) writeFileSync(fullSetFile, "", { mode: 0o600 }); else rmSync(fullSetFile, { force: true });
+            fullSeat = true; fullSettings = settings;
+          }
+          return { agentFullSeat: fullSeat, agentFullSettings: fullSettings };
+        }
         default: throw new Error(`unknown request ${JSON.stringify(req.op)}`);
       }
     };

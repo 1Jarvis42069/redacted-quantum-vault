@@ -192,6 +192,25 @@ export function spendable(plain: NotePlaintext): AnonNote[] {
   return (plain.notes as AnonNote[]).filter((n) => (n.state ?? "unspent") === "unspent" && BigInt(n.value) > 0n);
 }
 
+/** Sum locally spendable notes whose nullifier record is absent. A failed read leaves the balance unknown. */
+export async function noteFileBalance(
+  plain: NotePlaintext,
+  { isSpent }: { isSpent: (nullifierHash: Uint8Array) => Promise<boolean> },
+): Promise<{ lamports: bigint; notes: number; spentOnChain: number }> {
+  let lamports = 0n, notes = 0, spentOnChain = 0;
+  for (const note of spendable(plain)) {
+    const value = BigInt(note.value);
+    const { nullifierHash } = noteFromSeed(unhex(note.seedHex), value);
+    if (await isSpent(nullifierHash)) {
+      spentOnChain++;
+    } else {
+      lamports += value;
+      notes++;
+    }
+  }
+  return { lamports, notes, spentOnChain };
+}
+
 export interface CrowdRead {
   unit: typeof CROWD_UNIT;
   status: PrivacyStatus;

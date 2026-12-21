@@ -2,7 +2,7 @@
 // pq-vault MCP server (Track D-T3): the CLI (packages/vault-sdk/src/cli.ts) as MCP tools for desktop agents (reviewer
 // Desktop, Cursor, Codex, ChatGPT). Local stdio only: newline-delimited JSON-RPC 2.0 on stdin/stdout, no network
 // listener. One tool per CLI command (vault_<command>), generated from the CLI's OPTIONS, so a new command is a new
-// tool with no change here; except the CLI's OPERATOR_ONLY commands (the pocket list and its limits; trading pocket steps that widen the hot trading key), which are the operator's. stdout carries protocol messages only; diagnostics go to stderr.
+// tool with no change here; except the CLI's OPERATOR_ONLY commands (governance-init, signed once by the vault program's upgrade key). stdout carries protocol messages only; diagnostics go to stderr.
 //
 //   PQ_VAULT_AGENT_SETTINGS=/path/settings.json node packages/vault-mcp/src/server.ts
 import { createInterface } from "node:readline";
@@ -16,10 +16,11 @@ const GUARDRAILS = "Guardrails: the agent's role (propose / propose-execute / ex
   "Each approve or veto spends one of the seat's one-time keys: when few are left the store asks at the desktop for every signature, " +
   "it keeps the last key for the seat's own renewal, and it signs at most 20 times a day unattended. " +
   "A step the tool prints as 'cannot read' is not described: do not treat it as a payment. " +
-  "Pool pause, resume and fee wallet steps read in words only with the pool program in the settings (\"pool\": { \"program\": ... }); a step marked ✗ is approved by no one, and the agent never approves a governance or handover step (the key store refuses each for an agent). " +
+  "Pool pause, resume and fee wallet steps read in words only with the pool program in the settings (\"pool\": { \"program\": ... }); a step marked ✗ is approved by no one, and the agent approves a governance or handover step only with a full seat, which the vault owner turns on in the desktop key store (otherwise the key store refuses each for an agent). " +
   "Wait timing: proposals with a 24 h lock, a 24 h guard, or a V1 tag-7 hatch wait after quorum (24 h wait + 24 h to approve = 48 h); members can veto during the wait. " +
   "An agent that can also run shell commands as the member's user can reach the member's own socket; the store then still asks the member at the desktop, " +
   "but a seat the agent must never reach needs the agent to run as another macOS user. " +
+  "Pockets: when the person asks for a pocket, add it with vault_pocket-add (for a debit card pocket, new-key makes its own key in the Keychain), with the limits the person names; vault_pocket-refill then funds it by an ordinary proposal the members approve, tagged on chain with the pocket's kind (never its name). " +
   "send = false (the default) is a dry run: nothing is signed or sent. " +
   "If another proposal takes the next number first (Custom 18, StaleNonce), propose reads the vault again and uses the next free number.";
 
@@ -27,11 +28,9 @@ type Json = Record<string, unknown>;
 type Tool = { name: string; description: string; inputSchema: Json };
 /** CLI options an AI caller never gets (audit r8): --again overrides the duplicate-proposal check that stops MCP retries. */
 const HUMAN_ONLY = new Set(["again", "ledger-only"]); // r29 N-4: counting card spending from local files alone is a person's call
-/** CLI commands an AI caller never gets: pocket-add, pocket-set-limits, pocket-remove edit the settings file's pocket
- *  list and its limits (owner 2026-12-11: each pocket's limits are its owner's setting), so an agent cannot raise its own
- *  refill limits or add a pocket; it may list them (vault_pocket-list). Nor the trading pocket proposals that widen what
- *  the hot trading key can do (create, venues, trader, feed, risk incl. price check off, deposit); revoke, withdraw,
- *  sweep, close and status remain tools. */
+/** CLI commands an AI caller never gets: governance-init only. owner 2026-12-20 ("Agents should be able to do what
+ *  people want not limited by us"): pocket-add, pocket-set-limits, pocket-remove and the trading pocket proposals are
+ *  tools (from 2026-12-11 to 12-20 they were command-line only). The person's own vault approvals are the limit. */
 const MCP_COMMANDS = Object.keys(OPTIONS).filter((c) => !OPERATOR_ONLY.includes(c));
 
 export function tools(): Tool[] {

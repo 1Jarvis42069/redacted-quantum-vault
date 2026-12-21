@@ -105,6 +105,11 @@ browser talks to can see your IP: use a VPN or the onion address if that matters
   yield, and carries no claim on anything. Nothing here is financial advice.
 
 ## 7a. Commands for agents (V7)
+
+**CLI first (owner 2026-12-21).** Run every vault and pool operation with the CLI or MCP below. The website is the
+fallback, not the default: when a step only worked on the site, that step is added here and to the CLI/MCP in the same
+change, so this guide keeps growing with what the operators actually did. Each step below that was done live on
+mainnet says so.
 Every command below writes or reads files and prints JSON; none signs or sends unless the text says so. Each pool
 command is also the MCP tool `pool_<command>` (dashes become underscores); each vault command is `vault_<command>`,
 except the operator-only ones named below.
@@ -112,7 +117,19 @@ except the operator-only ones named below.
   `withdraw`, `transfer` or `anon-exit`, then follow `spend-status`, `spend-recover` or `reclaim` (op 45) after a lost
   race; `anon-abandon`, `anon-status`, `anon-credit`, `credit-new` / `credit-check` / `credit-prove`, `topup`,
   `float-topup` (op 48), `leaves`, `prove`, `prover-check`, `pieces`, `status`, `backup` / `restore` /
-  `verify-backup`.
+  `verify-backup`. Every command that writes a note file adds `fileSummary` to its JSON reply: what the new file holds and
+  what changed against the file it replaces, in the same words the site shows on a save (owner 12-20: "like clear
+  signing"). `verify-backup` adds `opened`. Read both to the person before they move on; never paraphrase the amounts.
+
+  On vault Overview or Assets, **Show private balance** opens a `.poolnote1` file in the browser and checks spent
+  notes through the relay. When priced, the balance is included in the Overview dollar total as **private, this device**.
+  Use `pool balance --file <path>` or MCP `pool_balance` with `file`. Set `POOL_PROGRAM` and `POOL_RPC` for the pool
+  network and use the configured Tor relay. Use a local passphrase file or `POOL_PASSPHRASE`. The reply gives lamports
+  as a decimal string, the remaining note count, and the number excluded because they were spent on chain.
+  Privacy: one balance read asks the relay (and the RPC behind it) about every unspent note's spent-record address in
+  one burst, so whoever sees those reads can group those notes as one holder's. Check the balance rarely, and not right
+  before or after a spend.
+
 - **Pause**: `pause-status` reads whether new deposits and top-ups are paused; `pause-ix` writes op 57 / 58 for the
   pool's governance vault to propose. A paused pool refuses new deposits (op 53) and top-up session starts (op 43);
   withdrawals and private transfers never pause. A top-up payout already under way is recorded as refused and nothing
@@ -151,10 +168,40 @@ except the operator-only ones named below.
      `vault_upgrade-propose`): it checks this vault is governance, the Program account points to its canonical
      ProgramData, the buffer is a loader buffer the vault holds, and the program's upgrade authority is this vault,
      then proposes with the buffer's sha256 (a changed buffer fails);
-  3. members approve (on the web card, members independently paste the hash of their own local build from
-     `solana-verify get-executable-hash target/deploy/<program>.so` — not `get-buffer-hash`, which only reads the
-     uploaded buffer on chain; desktop `vault-keyd` shows the program, buffer, spill and committed hash and requires
-     human approval); `execute` after the time lock.
+  3. members approve, each with the hash of their OWN local build from source:
+     `solana-verify get-executable-hash target/deploy/<program>.so` (not `get-buffer-hash`, which only repeats the
+     chain read). CLI: `pq-vault approve --idx <n> --build-hash <that hash>` (MCP `vault_approve`, `build-hash`); with
+     no hash, a malformed one or one that differs from the buffer's code there is no approval, and the buffer's hash is
+     not printed first (owner 12-21: the CLI asks exactly what the web card asks). Web card: paste it in "Hash of your own
+     build"; Approve appears once it matches. Desktop `vault-keyd` shows the program, buffer, spill and committed hash
+     and asks a person. `pq-vault execute` once approved and the time lock is over (anyone may; the payer pays the fee).
+  4. the spill account is never the vault itself: `upgrade-propose` refuses `--spill <vault>` (the program would too).
+  5. Tested on mainnet 12-21 (a test program, GWUz…, upgraded to v2): propose, approvals to quorum, execute; then
+     `solana-verify get-program-hash <program>` equals your build hash, the buffer account is gone, and the upgrade
+     authority is unchanged.
+- **Moving a program's upgrade key (owner 12-21)**: from any v5 vault that holds a program's key (not the vault
+  program's own; that is `governance-handover --step vault-key`):
+  - `pq-vault move-key --program <program> --config <receiving settings>` (MCP `vault_move-key`): loader SetAuthority
+    (tag 4) to another live layout-5 vault, read from chain and refused before anything is signed otherwise; it waits
+    only this vault's own time lock, and the receiving vault hands it back the same way;
+  - `pq-vault hatch-out-propose --program <program> [--wallet <wallet>]` (MCP `vault_hatch-out-propose`; default wallet
+    = this agent's key): SetAuthorityChecked (tag 7) to a signing wallet; it waits at least 24 h after quorum and is
+    vetoable; proposals execute in order, so propose any upgrade first;
+  - `pq-vault hatch-out-execute --program <program> [--wallet] [--idx]` (MCP `vault_hatch-out-execute`): checks the
+    proposal is exactly that hand-out, then executes it signed by this agent's key; another wallet executes from the
+    vault page.
+- **Full seat (owner 12-20, vault-keyd)**: by default the desktop key store asks a person for every governance, upgrade,
+  key move or trading pocket step. The vault owner can give the agent a FULL seat from the desktop UI only
+  (`set-full-seat {on: true}`, asked at the desktop; never by default, never from the agent socket; the owner types the
+  vault CLI `agent-seat --set full` at a terminal. An agent must not run it and has no MCP tool for it; a shell agent can
+  still reach `ui.sock`, so the desktop Allow is the control: its prompt says a program, maybe the agent, asked): the agent then
+  approves what this seat can and reads, with no tap: payments of any size (the budget no longer applies), upgrades,
+  key moves, handovers, pool and trading pocket settings, and vetoes. Settings changes (members, threshold, time lock)
+  are a second choice on top (owner 12-21): `{on: true, settings: true}`, asked again. Still asked or refused: unreadable
+  or ✗ steps, burning a key, the last key, low keys, the key reserve, a second copy of an open proposal, and more than
+  20 unasked signatures in 24 h (the same count as the budget). A full seat found when the store starts is asked about
+  again (a decline removes it), and one taken back while a request waits is not used. Taking it back (`on: false`)
+  needs no tap.
 - **Vault (`packages/vault-sdk`, CLI `pq-vault`)**: `keygen`, `whoami`, `accept-invite`, `status`, `positions`, `send`,
   `collect`, `swap`, `cancel`, `execute`, `advance`, `approve`, `veto`, `migrate-check`, `gov-status`.
 - **DeFi (V7 r3)**: `propose-ixs` opens ANY DeFi as one ordinary proposal from hand-built instructions: `--ixs` is a
@@ -220,15 +267,17 @@ except the operator-only ones named below.
   every open handover proposal in the receiving vault's queue (the no-`--step` and `--step` runs list them): a queued
   handover step in the receiver can run for anyone as soon as the item arrives. A head with quorum can be cancelled
   only one hour after it reaches the head.
-  `governance-init` (once, by the program's upgrade key) is operator-only: no MCP tool.
-- **Hot pockets and card pay**: `pocket-list`, `pocket-refill`, `card-swap`, `card-pay`. `pocket-add`, `pocket-set-limits` and
-  `pocket-remove` are operator-only: no MCP tool, so an agent cannot raise its own limits.
+  `governance-init` (once, by the program's upgrade key) and `agent-seat` (the owner's switch) are operator-only: no MCP tool.
+- **Hot pockets and card pay**: `pocket-list`, `pocket-refill`, `card-swap`, `card-pay`, and since 2026-12-20 `pocket-add`,
+  `pocket-set-limits` and `pocket-remove` too: when the person asks for a pocket, add it with the limits they name
+  (`new-key` makes a debit card pocket's own key in the Keychain). Each refill is an ordinary proposal the members approve,
+  sent with a public tag `pocket:<kind> <address>` (never the name) so the vault's site shows the pocket on every device.
   One machine per card pocket (V7 r2 C2-M1): card-pay's duplicate-invoice and 24 h card-limit checks read this
   machine's job files and the chain, so two machines or job folders with the same card key can each pay one invoice
   before either payment shows on chain. Keep the card key on one machine and run every card-pay for it there.
 - **Trading pockets**: `trade-pocket-status`, `trade-pocket-revoke`, `trade-pocket-withdraw`, `trade-pocket-sweep`,
   `trade-pocket-close`, `trade-pocket-rescue` are tools. `trade-pocket-create`, `-venues`, `-trader`, `-feed`, `-risk`
-  and `-deposit` widen what the hot trading key may do, so they are operator-only (CLI, no MCP tool). The trading key
+  and `-deposit` widen what the hot trading key may do (the card marks them ⚠); since 2026-12-20 they are tools too. The trading key
   itself uses the separate `pq-trader` CLI (`node packages/vault-sdk/src/trader-cli.ts`: `status`, `quote`, `trade`,
   `jupiter`, `revoke-self`), and an agent uses its MCP server (`packages/vault-mcp/src/trader-server.ts`,
   `PQ_TRADER_SETTINGS`): `trader_status` (limits, the 24 h used and left, SOL for fees), `trader_quote` (simulated,
@@ -245,7 +294,7 @@ except the operator-only ones named below.
 2. Deposit the SOL into private notes (0.5 SOL is a suggested piece size; at least 0.01 SOL, up to the pool's remaining capacity — live value cap minus tracked pool value — works; if a deposit hits Custom 162 / VALUE_CAP, retry with a smaller deposit). Run `pool anon-deposit --pool-file <Pool> --config-file <Config>` to save the note and write an unsigned session, have a wallet/signing operator review and submit op 53 then op 55, and then run `pool anon-confirm` once op 55 has landed. Account for pool fees and the SOL the pocket needs for rent and transaction fees.
 3. Waiting after the deposits confirm is the sender’s choice. By default, withdraw as soon as the pool allows. Waiting lets more notes join the crowd that can cover your withdrawal.
 4. Withdraw the notes through the relayer to the card pocket address and confirm the SOL arrived. Use the pool withdrawal flow from `anon-exit` through `prove` and `withdraw` (writing the padded relay upload with `--upload-out`): pass `--level low --relay` (MCP `relay: true`) for an immediate relayed withdrawal with 0 later notes (your IP is not tied to the spend steps, but no crowd wait is enforced), or `--level medium` (10 later notes) or higher. Submit the upload file to the relayer over Tor (or same-origin `/api/pool/relay/v1` on the site), check landing with `pool spend-status`, and then run `pool anon-confirm` for the change note.
-5. Copy the Phantom card’s **Cash, Stablecoins only** receive address. Ask the operator to save it with `pocket-set-limits --address <pocket> --providers phantom-cash:<address> --yes` (operator runs this; there is no MCP tool for it). In settings this is a `providers` entry shaped like `{"kind": "phantom-cash", "address": "<address>"}`. Include any other providers you want to keep. Payments to the saved Phantom Cash destination require the CASH mint.
+5. Copy the Phantom card’s **Cash, Stablecoins only** receive address. Save it with `pocket-set-limits --address <pocket> --providers phantom-cash:<address> --yes` (MCP `vault_pocket-set-limits`). In settings this is a `providers` entry shaped like `{"kind": "phantom-cash", "address": "<address>"}`. Include any other providers you want to keep. Payments to the saved Phantom Cash destination require the CASH mint.
 6. Run `pq-vault card-swap --pocket <addr> --sol <amount>` (MCP `vault_card-swap`). If the local checks pass, the swap asks Jupiter's API with the pocket's address, including on dry runs. Jupiter sends CASH to the pocket’s own token account. Add `--destination <address>` (the saved Phantom Cash wallet address, which must already have an initialized CASH token account; passing a token account address directly works only when that exact token account address is saved in providers or providers is `none`) to deliver to the Phantom Cash account in the same transaction. Before using `--destination`, the operator must set both `--max-cash-per-payment` and `--cash-per-24h` with `pocket-add` or `pocket-set-limits` (amounts in CASH, or `none` for either). This delivers the guaranteed minimum and keeps any excess in the pocket. Review the quoted price, slippage and minimum CASH output. Optionally require your own floor with `--min-cash <amount>` (MCP `min-cash`), then add `--yes` (MCP `send: true`).
 
 A swap with status "unknown" counts against the 24 h limits until the chain confirms or rejects it. Check the pocket's last transaction before retrying. If the CASH issuer activates a transfer hook, CASH commands refuse before signing until the tooling is updated.

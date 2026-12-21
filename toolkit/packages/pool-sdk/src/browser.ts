@@ -36,3 +36,4 @@ export * from "./v1.ts";
 export * from "./reserved.ts";
 export * from "./spend.ts";
 export * from "./spend-progress.ts";
+export * from "./note-summary.ts";

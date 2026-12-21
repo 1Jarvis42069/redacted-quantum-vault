@@ -3,7 +3,7 @@
 // a fake chain; no Keychain, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -171,7 +171,8 @@ test("audit r21-check C7 (program P1): the CLI reads SOL from 10^18 as unbounded
   ] as const) {
     const t = await setup({ decl, ...(match && payload ? { payload } : { payloadBuf: payload }), extra: [[lbuf, code]] });
     try {
-      assert.equal(await runCli(["approve", "--idx", "1"], t.d), expectCode, t.out.join("\n"));
+      // a real upgrade's approval carries the member's own build hash (owner 12-21: the CLI asks what the web card asks)
+      assert.equal(await runCli(["approve", "--idx", "1", "--build-hash", Buffer.from(sdk.bufferHashes(code.data).verify).toString("hex")], t.d), expectCode, t.out.join("\n"));
       const text = t.out.join("\n");
       assert.match(text, want, text);
       assert.doesNotMatch(text, /1000000000000000000/);
@@ -330,15 +331,22 @@ test("c2_01_upgrade_approval_reads_the_buffer: the full spill and hash are shown
   const prog = new PublicKey(new Uint8Array(32).fill(0x92)), lbuf = new PublicKey(new Uint8Array(32).fill(0x93)), spill = new PublicKey(new Uint8Array(32).fill(0x95));
   const code = loaderBuffer(Uint8Array.of(7, 7, 7, 0)), full = sdk.bufferHashes(code.data).full;
   const payload = sdk.vaultUpgradePayload5({ programData: sdk.programDataPda(prog), program: prog, buffer: lbuf, spill, vault, bufferHash: full }).payload;
-  const run = async (extra: [PublicKey, { data: Buffer; owner: PublicKey }][], action = "approve") => {
+  const mine = Buffer.from(sdk.bufferHashes(code.data).verify).toString("hex");
+  const run = async (extra: [PublicKey, { data: Buffer; owner: PublicKey }][], action = "approve", build: string | null = mine) => {
     const t = await setup({ decl: sdk.UPGRADE_DECLARED_SOL, payload, extra, quorumAt: BigInt(NOW - 10) });
-    try { return { code: await runCli([action, "--idx", "1"], t.d), text: t.out.join("\n"), asks: t.asks.length }; } finally { await t.daemon.close(); }
+    try { return { code: await runCli([action, "--idx", "1", ...(build === null || action !== "approve" ? [] : ["--build-hash", build])], t.d), text: t.out.join("\n"), asks: t.asks.length }; } finally { await t.daemon.close(); }
   };
   const ok = await run([[lbuf, code]]);
   assert.equal(ok.code, 0, ok.text);
   assert.ok(ok.text.includes(`spill account ${spill.toBase58()}`), ok.text);
   assert.ok(ok.text.includes(Buffer.from(full).toString("hex")), ok.text);
-  assert.ok(ok.text.includes(`solana-verify get-buffer-hash prints ${Buffer.from(sdk.bufferHashes(code.data).verify).toString("hex")}`), ok.text);
+  assert.ok(ok.text.includes(`✓ matches your own build (${mine})`), ok.text);
+  // owner 12-21: as the web card, no own-build hash or a wrong one means no approval, and the buffer's hash is not printed first
+  for (const [why, build, want] of [["no hash", null, /--build-hash is required/], ["wrong hash", "ab".repeat(32), /does not hold the code your build hashes to/], ["not a hash", "xyz", /not a 64-character hex hash/]] as const) {
+    const r = await run([[lbuf, code]], "approve", build);
+    assert.equal(r.code, 1, why); assert.match(r.text, want, why); assert.equal(r.asks, 0, why);
+    assert.ok(!r.text.includes(mine), `${why}: the buffer's solana-verify hash is not printed before a matching paste`);
+  }
   for (const [why, extra, want] of [
     ["changed", [[lbuf, loaderBuffer(Uint8Array.of(7, 7, 8, 0))]], /cannot approve: the upgrade's buffer now hashes to .* \(fail closed\)/],
     ["another authority", [[lbuf, loaderBuffer(Uint8Array.of(7, 7, 7, 0), spill)]], /cannot approve: the upgrade's buffer is not a loader buffer whose authority is the vault/],
@@ -432,4 +440,27 @@ test("H-F3 (V7 r4b): approve reads the receiving vault's policy from chain; miss
       assert.equal(t.sent.length, 0);
     } finally { await t.daemon.close(); }
   }
+});
+
+// owner 12-20/21: the vault owner's switch for the agent's full seat. agent-seat talks to ui.sock (next to the settings'
+// agent.sock); turning it on asks at the desktop, and a "no" there leaves it off.
+test("agent-seat: --set full asks at the desktop and turns the full seat on; no there keeps it off; off takes it back", async () => {
+  const t = await setup();
+  try {
+    const full = () => existsSync(join(t.dir, "agent-full-seat"));
+    assert.equal(await runCli(["agent-seat", "--set", "full"], t.d), 1, "no terminal: refused before the key store is asked");
+    assert.equal(t.asks.length, 0);
+    t.d.tty = true;
+    t.setAnswer(false);
+    assert.equal(await runCli(["agent-seat", "--set", "full"], t.d), 1, t.out.join("\n"));
+    assert.equal(full(), false);
+    assert.ok(t.asks.some((a) => /^A program on this computer asks \(it may be your agent.*FULL seat/.test(a)));
+    t.setAnswer(true);
+    assert.equal(await runCli(["agent-seat", "--set", "full"], t.d), 0, t.out.join("\n"));
+    assert.equal(full(), true);
+    assert.equal(await runCli(["agent-seat", "--set", "off"], t.d), 0);
+    assert.equal(full(), false);
+    assert.equal(await runCli(["agent-seat", "--set", "off", "--settings"], t.d), 1, "--settings only with full");
+    assert.equal(await runCli(["agent-seat", "--set", "status"], t.d), 0);
+  } finally { await t.daemon.close(); }
 });

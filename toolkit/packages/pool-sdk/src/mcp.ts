@@ -46,6 +46,7 @@ const OPTIONS: Record<string, string[]> = {
   withdraw: ["program", "payer", "recipient", "lamports", "public-bin", "setup-input", "queries-dir", "session-out", ACK_KEY, "note-nullifier", "level", "relayer", "relay", "upload-out", "capped", "snapshot-file", "history-file", "notetree-file", "cluster", "rpc", "record-rent", "pool-file", "config-file", "note-tree"],
   transfer: ["program", "payer", "recipient", "public-bin", "setup-input", "queries-dir", "session-out", "note-nullifier", "level", "relayer", "relay", "upload-out", "capped", "snapshot-file", "history-file", "notetree-file", "cluster", "rpc", "record-rent", "pool-file", "config-file", "note-tree"],
   "float-topup": ["program", "payer", "lamports", "session-out", "cluster"],
+  balance: ["file", "passphrase-file", "program", "rpc", "cluster"],
   status: ["pool-file", "birth", "level", "samples"],
   backup: ["store", "out", "init", "passphrase-file", "argon-m", "argon-t", "argon-p"],
   restore: ["words-file", "backup", "out", "passphrase-file", "argon-m", "argon-t", "argon-p"],
@@ -101,7 +102,7 @@ export function tools(): Tool[] {
 }
 
 export function argvOf(cmd: string, args: Json): string[] {
-  if ("send" in args || "yes" in args || ("rpc" in args && cmd !== "leaves" && !["spend-status", "spend-recover", "anon-exit", "anon-credit"].includes(cmd) && !(["withdraw", "transfer"].includes(cmd) && "snapshot-file" in args))) throw new Error("this server does not send or open a connection");
+  if ("send" in args || "yes" in args || ("rpc" in args && cmd !== "leaves" && !["balance", "spend-status", "spend-recover", "anon-exit", "anon-credit"].includes(cmd) && !(["withdraw", "transfer"].includes(cmd) && "snapshot-file" in args))) throw new Error("this server does not send or open a connection");
   if ("allow-payer-recipient" in args) throw new Error(`allow-payer-recipient is not accepted here; send ${ACK_KEY} with the exact sentence`);
   const opts = OPTIONS[cmd];
   if (!opts) throw new Error(`unknown command: ${cmd}`);

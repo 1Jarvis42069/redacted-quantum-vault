@@ -286,6 +286,61 @@ test("r5: upgrade-propose: only the governance vault, a loader buffer the vault 
   assert.ok(OPTIONS["upgrade-propose"], "an MCP tool (vault_upgrade-propose) follows OPTIONS");
 });
 
+// owner 2026-12-21 (agent parity for the treasury steps): move-key (tag 4 to a live layout-5 vault), hatch-out-propose
+// (tag 7 to a signing wallet, 24 h floor said), hatch-out-execute, and upgrade-propose refusing spill = vault.
+test("parity: move-key, hatch-out-propose, hatch-out-execute; upgrade-propose refuses spill = vault", async () => {
+  const PROG = pk(0x2c), BUF = pk(0x2d), L = sdk.LOADER_UPGRADEABLE;
+  const pdata = (auth: PublicKey | null) => { const b = Buffer.alloc(45 + 8); b.writeUInt32LE(3, 0); if (auth) { b[12] = 1; auth.toBuffer().copy(b, 13); } return b; };
+  const next = sdk.configPda(new Uint8Array(32).fill(0x72)), nextVault = sdk.vaultPda(next);
+  const recv = () => {
+    const c = new Uint8Array(sdk.CONFIG5_SPACE); c[0] = 1; c[1] = 5; c[sdk.C5.THRESHOLD] = 2; c[sdk.C5.MEMBER_MASK] = 0b111; c[sdk.C5.MEMBER_COUNT] = 3; c[sdk.C5.HUMAN_FLOOR] = 1;
+    c.set(new Uint8Array(32).fill(0x72), sdk.C5.MULTISIG_ID); c.set(nextVault.toBytes(), sdk.C5.VAULT);
+    for (let s = 0; s < 3; s++) { c[sdk.C5.SCHEME + s] = 2; c.set(new Uint8Array(32).fill(0x60 + s), sdk.C5.LEAVES + 32 * s); }
+    new DataView(c.buffer).setBigUint64(sdk.C5.NEXT_EXEC, 1n, true); c.set(sdk.policyDigestOfConfig(c), sdk.C5.POLICY_DIGEST);
+    return { data: Buffer.from(c), owner: sdk.PROGRAM_ID, lamports: 1 };
+  };
+  const world = (o: { recv?: boolean; progAuth?: PublicKey | null } = {}) => {
+    const a = chain();
+    if (o.recv !== false) a.set(next.toBase58(), recv());
+    a.set(sdk.programDataPda(PROG).toBase58(), { data: pdata(o.progAuth === undefined ? vault : o.progAuth), owner: L, lamports: 1 });
+    return a;
+  };
+  const run = async (a: Map<string, Acc>, args: string[], s = base) => { const t = deps(a, s); const code = await runCli(args, t.d); return { code, text: t.text(), sent: t.sent }; };
+  // move-key
+  const mk = ["move-key", "--program", PROG.toBase58(), "--config", next.toBase58()];
+  const ok = await run(world(), mk);
+  assert.equal(ok.code, 0, ok.text); assert.equal(ok.sent.length, 0, "a preview sends nothing");
+  assert.match(ok.text, new RegExp(`MOVE KEY: hand the upgrade authority of .* to vault ${nextVault.toBase58()}`));
+  assert.match(ok.text, /The receiving vault, read from chain just now: 2 of its 3 people must approve/);
+  assert.match(ok.text, /waits only this vault's own time lock/);
+  for (const [w, args, why] of [
+    [world({ recv: false }), mk, /not .*live|✗|could not/],
+    [world({ progAuth: pk(0x5f) }), mk, /upgrade key is with .*not this vault/],
+    [world(), ["move-key", "--program", sdk.PROGRAM_ID.toBase58(), "--config", next.toBase58()], /governance-handover --step vault-key/],
+    [world(), ["move-key", "--program", PROG.toBase58(), "--config", config.toBase58()], /HandoverToSelf/],
+  ] as const) { const r = await run(w, [...args]); assert.equal(r.code, 1, r.text); assert.match(r.text, why); assert.equal(r.sent.length, 0); }
+  const ex = await run(world(), mk, { ...base, role: "execute" });
+  assert.equal(ex.code, 1); assert.match(ex.text, /may not propose/);
+  // hatch-out-propose: default wallet = this agent's key; the 24 h floor is said
+  const ho = await run(world(), ["hatch-out-propose", "--program", PROG.toBase58()]);
+  assert.equal(ho.code, 0, ho.text); assert.equal(ho.sent.length, 0);
+  assert.match(ho.text, new RegExp(`to the wallet ${agent.toBase58()} \\(this agent's key\\).*at least 24 h after the last approval`));
+  assert.match(ho.text, /V1 tag-7 hatch: waits at least 24 h/);
+  for (const [args, why] of [
+    [["hatch-out-propose", "--program", PROG.toBase58(), "--wallet", vault.toBase58()], /the hatch wallet is the vault itself/],
+    [["hatch-out-propose", "--program", sdk.PROGRAM_ID.toBase58()], /only this network's governance vault/],
+  ] as const) { const r = await run(world(), [...args]); assert.equal(r.code, 1, r.text); assert.match(r.text, why); }
+  // hatch-out-execute: another wallet signs from the vault page; no proposal: refused
+  const other = await run(world(), ["hatch-out-execute", "--program", PROG.toBase58(), "--wallet", pk(0x5e).toBase58()]);
+  assert.equal(other.code, 1); assert.match(other.text, /connect that wallet on the vault page/);
+  const none = await run(world(), ["hatch-out-execute", "--program", PROG.toBase58()]);
+  assert.equal(none.code, 1); assert.match(none.text, /no proposal #1/);
+  // upgrade-propose: spill = the vault is refused before anything is read
+  const sp = await run(world(), ["upgrade-propose", "--program", PROG.toBase58(), "--buffer", BUF.toBase58(), "--spill", vault.toBase58()]);
+  assert.equal(sp.code, 1); assert.match(sp.text, /spill account cannot be the vault itself/);
+  for (const c of ["move-key", "hatch-out-propose", "hatch-out-execute"]) assert.ok(OPTIONS[c], `${c}: an MCP tool follows OPTIONS`);
+});
+
 test("R7-S1-01: propose-ixs preview passes Float for op 51 activate (succeeds when Float matches, refuses when Float missing)", async () => {
   const { floatWithdrawIx } = await import("../../pool-sdk/src/admin.ts");
   const POOL = pk(0x70), TO = Keypair.fromSeed(new Uint8Array(32).fill(0x45)).publicKey;

@@ -155,7 +155,7 @@ test("veto, settings opening and approval ask at the desktop, from either socket
     assert.match(t.asks[0]!, /^Your agent asks: .*VETO proposal #5/);
     assert.match(t.asks[1]!, /OPEN A SETTINGS CHANGE .*"remove":2/);
     assert.match(t.asks[2]!, /APPROVE proposal #5 by /);
-    assert.match(t.asks[3]!, /^The desktop asks: .*APPROVE proposal #5/);
+    assert.match(t.asks[3]!, /^A program on this computer asks \(the desktop UI socket;[^)]*\): .*APPROVE proposal #5/);
     assert.deepEqual([readState(t.dir).index, readState(t.dir).pending], [0, null]);
     t.setAnswer(true);
     const v = msg({ next: t.links[1]!, action: sdk.ACTION_VETO });
@@ -1371,6 +1371,92 @@ test("V7 r2 reviewer C: pool pause / fee wallet steps read in words with the poo
     const other = sdk.encodeExecPayload5(vault, [ro]).payload; // the pointer read-only: not its one shape
     await assert.rejects(h.ui.sign(await run(h, 1n, other, 0xb8, 1)), /governance step\(s\) marked ✗/);
   } finally { await h.d.close(); }
+});
+
+// owner 2026-12-20 ("if an agent has a full seat, they have a full seat. That should be whoever sets up the vault's
+// preference"): a full seat, set from the desktop UI only (on asks there), lets the agent approve a key move with no
+// tap; an unreadable step is still refused, and the agent socket cannot set it.
+test("full seat: set from the desktop UI only; the agent then approves a key move with no tap; unread steps still refused", async () => {
+  const POOL = new sdk.PublicKey(fill(0x70)), next = sdk.configPda(fill(0x72)), nextVault = sdk.vaultPda(next);
+  const recv = (() => {
+    const c = new Uint8Array(sdk.CONFIG5_SPACE); c[0] = 1; c[1] = 5; c[sdk.C5.THRESHOLD] = 2; c[sdk.C5.MEMBER_MASK] = 0b111; c[sdk.C5.MEMBER_COUNT] = 3; c[sdk.C5.HUMAN_FLOOR] = 1;
+    c.set(fill(0x72), sdk.C5.MULTISIG_ID); c.set(nextVault.toBytes(), sdk.C5.VAULT);
+    for (let s = 0; s < 3; s++) { c[sdk.C5.SCHEME + s] = 2; c.set(fill(0x50 + s), sdk.C5.LEAVES + 32 * s); }
+    new DataView(c.buffer).setBigUint64(sdk.C5.NEXT_EXEC, 1n, true); c.set(sdk.policyDigestOfConfig(c), sdk.C5.POLICY_DIGEST);
+    return { data: c, owner: sdk.PROGRAM_ID, lamports: 1 } as never;
+  })();
+  const accounts: sdk.AccountReader = { getAccountInfo: async (k) => (k.equals(next) ? recv : null) };
+  const run = async (t: Awaited<ReturnType<typeof setup>>, idx: bigint, payload: Uint8Array, b: number) => {
+    const h = new Uint8Array(createHash("sha256").update(payload).digest()), buf = new sdk.PublicKey(fill(b));
+    t.props.set(idx, payment(idx, 0, 0n, { payloadHash: h, buffer: buf, klass: sdk.CLASS_NONE, declaration: declOf(payload) }));
+    t.payloads.set(buf.toBase58(), payload);
+    return sdk.voteMessage({ action: sdk.ACTION_APPROVE, config, vault, cluster: 0, epoch: 1, digest: fill(7), idx, kind: sdk.KIND_EXEC, payloadHash: h, validUntil: 2_000_000_000n, seat: SEAT, seatEpoch: 0, next: t.links[1]! });
+  };
+  const move = sdk.encodeExecPayload5(vault, [sdk.moveUpgradeKeyIx({ program: POOL, vault, newConfig: next })]).payload;
+  const odd = sdk.encodeExecPayload5(vault, [new sdk.TransactionInstruction({ programId: new sdk.PublicKey(fill(0x66)), data: Buffer.from([9]), keys: [] })]).payload;
+  const t = await setup({ accounts });
+  try {
+    t.setAuto(false);
+    assert.equal((await t.ui.status()).agentFullSeat, false, "never by default");
+    await assert.rejects(t.agent.sign(await run(t, 1n, move, 0xd0)), /governance handover step\(s\): the agent may not approve it/);
+    await assert.rejects(t.agent.setFullSeat(true), /only the desktop UI sets whether the agent has a full seat/);
+    t.setAnswer(false);
+    await assert.rejects(t.ui.setFullSeat(true), /declined at the desktop/);
+    assert.equal((await t.ui.status()).agentFullSeat, false);
+    t.setAnswer(true);
+    await t.ui.setFullSeat(true);
+    assert.match(t.asks.at(-1)!, /FULL seat/);
+    assert.equal((await t.ui.status()).agentFullSeat, true);
+    await assert.rejects(t.agent.sign(await run(t, 2n, odd, 0xd1)), /cannot read: the agent may not approve it/, "a full seat still never approves what it cannot read");
+    t.setAnswer(false); // any desktop ask now fails: the full seat must not ask
+    const asked = t.asks.length;
+    await t.agent.sign(await run(t, 1n, move, 0xd0));
+    assert.equal(t.asks.length, asked, "no desktop tap");
+    const log = readFileSync(join(t.dir, "requests.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.ok(log.some((e) => e.origin === "agent" && e.op === "sign" && e.ok && e.via === "full-seat"));
+    await t.ui.setFullSeat(false);
+    assert.equal((await t.ui.status()).agentFullSeat, false, "taking it back needs no tap");
+  } finally { await t.d.close(); }
+});
+
+// reviewer2-21 + owner 12-21 ("That should be a choice. if you want your full seat agent to be able to change settings you can
+// click it on"): a full seat still asks on settings changes until the owner turns that on too; a full-seat file found at
+// start is asked about again, and a decline removes it.
+test("full seat: settings changes are a second choice; a full seat found at start asks to be kept", async () => {
+  const t = await setup();
+  try {
+    await t.ui.setFullSeat(true);
+    assert.equal((await t.ui.status()).agentFullSettings, false);
+    assert.match(t.asks.at(-1)!, /Settings changes \(members, threshold, time lock\) still ask here/);
+    await assert.rejects(t.ui.setFullSeat(false, true), /on top of a full seat/);
+    const change = sdk.encodeConfigChange({ members: { remove: 1 << SEAT, add: [] } });
+    const open = sdk.voteMessage({ action: sdk.ACTION_OPEN_CONFIG, config, vault, cluster: 0, epoch: 1, digest: fill(7), idx: 0n, kind: sdk.KIND_CONFIG,
+      payloadHash: new Uint8Array(createHash("sha256").update(change).digest()), validUntil: BigInt(Math.floor(Date.now() / 1000) + 86_400), seat: SEAT, seatEpoch: 0, next: t.links[1]! });
+    t.setAnswer(false);
+    await assert.rejects(t.agent.sign(open, { change }), /declined at the desktop/, "a settings change still asks on a plain full seat");
+    assert.match(t.asks.at(-1)!, /OPEN A SETTINGS CHANGE/);
+    t.setAnswer(true);
+    await t.ui.setFullSeat(true, true);
+    assert.match(t.asks.at(-1)!, /ALSO SETTINGS CHANGES/);
+    assert.equal((await t.ui.status()).agentFullSettings, true);
+    t.setAnswer(false);
+    const asked = t.asks.length;
+    await t.agent.sign(open, { change });
+    assert.equal(t.asks.length, asked, "with settings on: no tap");
+  } finally { await t.d.close(); }
+  const start = (yes: boolean) => startDaemon({ dir: t.dir, config: CFG, seat: SEAT, keySource: async () => t.key, highWater: t.hw, chainView: async () => t.links[1]!, confirm: async (q) => { t.asks.push(q); return yes; } });
+  let d = await start(true);
+  assert.match(t.asks.at(-2)!, /starts with seat .* FULL seat .*keep it\?/);
+  assert.match(t.asks.at(-1)!, /ALSO allowed to change settings.*keep that\?/, "settings asked as their own question");
+  assert.equal((await keydClient(join(t.dir, "ui.sock"), SEAT).status()).agentFullSeat, true);
+  await d.close();
+  d = await start(false);
+  try {
+    const st = await keydClient(join(t.dir, "ui.sock"), SEAT).status();
+    assert.equal(st.agentFullSeat, false); assert.equal(st.agentFullSettings, false);
+    assert.ok(!readdirSync(t.dir).some((f) => f.startsWith("agent-full-seat")), "a declined full seat leaves no file");
+    assert.match(readFileSync(join(t.dir, "requests.log"), "utf8"), /"origin":"start","op":"full-seat","ok":false/, "a dropped full seat is logged");
+  } finally { await d.close(); }
 });
 
 // V7 r5 (reviewer S1 M-1): pool ops 49-52 and 60-63 were "cannot read" here. With --pool-program they read in the card's

@@ -336,3 +336,82 @@ test("A6-L2 / D6-1 / B6-L1: programId is required everywhere checkRecipient runs
   assert.equal(JSON.parse(mcpRes.result.content[0].text).error?.code, "DESTINATION_IS_PROGRAM");
   assert.equal(writes.length, 0, "neither CLI nor MCP may write store or intent on refusal");
 });
+
+test("noteFileBalance excludes on-chain spends and locally unavailable notes", async () => {
+  const { noteFileBalance } = await import("../src/anon.ts");
+  const seed = (byte: number) => new Uint8Array(32).fill(byte);
+  const note = (byte: number, value: bigint, state?: "deposit-planned" | "change-planned" | "spent") => ({
+    id: String(byte), seedHex: hex(seed(byte)), value: value.toString(), birthCount: "1", state,
+  });
+  const plain = { ...emptyPlaintext(seed(9)), notes: [
+    note(1, 1n), note(2, 50n), note(3, 3n, "deposit-planned"),
+    note(4, 4n, "change-planned"), note(5, 5n, "spent"), note(6, 0n), note(7, 8n),
+  ] };
+  const before = structuredClone(plain);
+  const expectedHashes = [noteFromSeed(seed(1), 1n), noteFromSeed(seed(2), 50n), noteFromSeed(seed(7), 8n)]
+    .map(({ nullifierHash }) => hex(nullifierHash));
+  const reads: string[] = [];
+  const balance = await noteFileBalance(plain, { isSpent: async (hash) => {
+    reads.push(hex(hash));
+    return hex(hash) === expectedHashes[1];
+  } });
+  assert.deepEqual(reads, expectedHashes);
+  assert.deepEqual(balance, { lamports: 9n, notes: 2, spentOnChain: 1 });
+  assert.deepEqual(plain, before);
+  await assert.rejects(noteFileBalance(plain, { isSpent: async () => { throw new Error("offline"); } }), /offline/);
+  assert.deepEqual(await noteFileBalance(emptyPlaintext(seed(9)), { isSpent: async () => assert.fail("unexpected read") }),
+    { lamports: 0n, notes: 0, spentOnChain: 0 });
+});
+
+test("pool balance and pool_balance open the file locally and return the same relay-checked summary", async () => {
+  const { runCli } = await import("../src/cli.ts");
+  const { handler, tools } = await import("../src/mcp.ts");
+  const enc = new TextEncoder();
+  const file = "dust.poolnote1", passPath = "pass.txt", password = "test passphrase";
+  const seeds = [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2)];
+  const plain = { ...emptyPlaintext(new Uint8Array(32).fill(9)), notes: seeds.map((seed, i) =>
+    ({ id: String(i), seedHex: hex(seed), value: String(i + 1), birthCount: "1" })) };
+  const sealed = await encryptStore(plain, password, { m: 32, t: 1, p: 1 });
+  const keys = seeds.map((seed, i) => nullifierPda(prog, poolPda(prog), noteFromSeed(seed, BigInt(i + 1)).nullifierHash).key.toBase58());
+  const onionUrl = `http://${"a".repeat(56)}.onion/`;
+  const reads: string[] = [];
+  let offline = false;
+  const deps = {
+    readFile: (p: string) => p === file ? sealed : p === passPath ? enc.encode(password) : assert.fail("unexpected file"),
+    writeFile: () => assert.fail("balance must not write"), randomBytes: random, stderr: () => {},
+    env: { POOL_RPC: "http://127.0.0.1:8899", POOL_PROGRAM: prog.toBase58() },
+    spendEnv: { onionUrl, fetchImpl: (async (url, init) => {
+      assert.equal(String(url), `${onionUrl}v1/rpc`);
+      const call = JSON.parse(String(init?.body));
+      assert.equal(call.method, "getAccountInfo");
+      assert.equal(call.params[1].commitment, "finalized");
+      assert.ok(keys.includes(call.params[0]));
+      reads.push(call.params[0]);
+      if (offline) return new Response(null, { status: 503 });
+      const value = call.params[0] === keys[1] ? {
+        owner: prog.toBase58(), executable: false, lamports: 1, data: [Buffer.from([2, ...new Uint8Array(32)]).toString("base64"), "base64"], rentEpoch: 0,
+      } : null;
+      return Response.json({ jsonrpc: "2.0", id: call.id, result: { context: { slot: 1 }, value } });
+    }) as typeof fetch },
+  };
+  const expected = { lamports: "1", notes: 1, spentOnChain: 1 };
+  let output = "";
+  const cli = { ...deps, stdout: (line: string) => { output = line; } };
+  const args = ["balance", "--file", file, "--passphrase-file", passPath];
+  assert.equal(await runCli(args, cli), 0);
+  assert.deepEqual(JSON.parse(output), expected);
+  assert.ok(tools().some(({ name }) => name === "pool_balance"));
+  const call = handler((stdout) => ({ ...deps, stdout }));
+  const reply = await call({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+    name: "pool_balance", arguments: { file, program: prog.toBase58(), "passphrase-file": passPath, rpc: true },
+  } });
+  const result = reply?.result as { isError: boolean; content: { text: string }[] };
+  assert.equal(result.isError, false);
+  assert.deepEqual(JSON.parse(result.content[0]!.text), expected);
+  assert.deepEqual(reads, [...keys, ...keys]);
+
+  offline = true;
+  assert.equal(await runCli(args, cli), 1);
+  assert.equal(JSON.parse(output).error.code, "BALANCE_UNREAD");
+  assert.equal(JSON.parse(output).lamports, undefined);
+});

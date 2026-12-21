@@ -85,7 +85,7 @@ import { ComputeBudgetProgram, Connection, Keypair, MessageV0, PublicKey, SendTr
 import type { AddressLookupTableAccount } from "@solana/web3.js";
 import { createHash, randomBytes } from "node:crypto";
 import * as sdk from "./index.ts";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { keydClient } from "../../vault-keyd/src/client.ts";
 import { decodePauseState, governanceHandoverIx } from "../../pool-sdk/src/pause.ts";
 import { configPda as poolConfigPda, floatPda as poolFloatPda } from "../../pool-sdk/src/layout.ts";
@@ -142,6 +142,8 @@ export type Jup = (path: string, init?: { method: string; headers: Record<string
 /** Old private-spend filler. The CLI no longer opens one: private SOL uses the pool at /pool. */
 export type RingsFill = { fill(open: { fills: sdk.PayloadFill[]; annex: Uint8Array }): Promise<Uint8Array> };
 export type CliDeps = { conn: ChainReader; settings: AgentSettings; out: (line: string) => void; key: () => Promise<AgentKey>; now: () => number;
+  /** A person at a terminal (stdin and stdout both a TTY): agent-seat full/resume need it (a speed bump, reviewer2-21). */
+  tty?: boolean;
   keychain?: Keychain; jup?: Jup; site?: () => Promise<SiteLp>; rings?: (vault: PublicKey) => Promise<RingsFill>;
   /** A fresh seat chain in a NEW key store directory (vault-keyd restore); its first link. */
   seatChain?: (o: { dir: string; config: string; seat: number }) => Promise<Uint8Array>;
@@ -163,10 +165,11 @@ type CardSwapSend = { instructions: TransactionInstruction[]; tables: AddressLoo
 
 export const OPTIONS: Record<string, string[]> = {
   keygen: [], whoami: [], "accept-invite": ["invite", "dir"], status: [], positions: [], send: ["to", "mint", "yes", "again"], collect: ["position", "yes", "again"], swap: ["sell", "buy", "amount", "min-out", "yes", "again"], cancel: ["idx", "yes"], execute: ["idx", "yes"], advance: ["yes"],
-  approve: ["idx", "yes"], veto: ["idx", "yes"], "migrate-check": [], "gov-status": [],
-  governance: ["pool"], "governance-handover": ["config", "step", "pool", "yes", "again"], "upgrade-propose": ["program", "buffer", "spill", "yes", "again"], "governance-init": ["config", "yes"],
+  approve: ["idx", "yes", "build-hash"], veto: ["idx", "yes"], "migrate-check": [], "gov-status": [], "agent-seat": ["set", "settings"],
+  governance: ["pool"], "governance-handover": ["config", "step", "pool", "yes", "again"], "upgrade-propose": ["program", "buffer", "spill", "yes", "again"],
+  "move-key": ["program", "config", "pool", "yes", "again"], "hatch-out-propose": ["program", "wallet", "yes", "again"], "hatch-out-execute": ["program", "wallet", "idx", "yes"], "governance-init": ["config", "yes"],
   "pocket-refill": ["pocket", "amount", "expected-per-day", "yes", "again"],
-  "pocket-list": [], "pocket-add": ["address", "kind", "label", "max-per-refill", "per-24h", "min-refill", "keychain-account", "max-per-payment", "card-per-24h", "providers", "max-cash-per-payment", "cash-per-24h", "max-swap-slippage-bps", "yes"],
+  "pocket-list": [], "pocket-add": ["address", "new-key", "kind", "label", "max-per-refill", "per-24h", "min-refill", "keychain-account", "max-per-payment", "card-per-24h", "providers", "max-cash-per-payment", "cash-per-24h", "max-swap-slippage-bps", "yes"],
   "pocket-set-limits": ["address", "max-per-refill", "per-24h", "min-refill", "max-per-payment", "card-per-24h", "providers", "max-cash-per-payment", "cash-per-24h", "max-swap-slippage-bps", "yes"], "pocket-remove": ["address", "yes"],
   "card-pay": ["pocket", "invoice", "destination", "amount", "expires", "invoice-id", "token", "yes", "again", "ledger-only"],
   "card-swap": ["pocket", "sol", "destination", "max-slippage-bps", "min-cash", "yes", "ledger-only"],
@@ -184,18 +187,20 @@ export const OPTIONS: Record<string, string[]> = {
 };
 /** V7 r3: the DeFi proposal commands (propose-ixs and its convenience commands): proposers' commands, MCP tools. */
 export const DEFI_COMMANDS = ["propose-ixs", "stake", "unstake", "withdraw-stake", "jito-deposit", "jito-withdraw", "kamino-deposit", "kamino-borrow", "kamino-repay", "kamino-withdraw"];
-/** The commands that edit the settings file's pocket list: the operator's, on the command line only (the MCP server
- *  lists no tool for them), so an agent can never raise its own refill limits. */
+/** The commands that edit the settings file's pocket list. owner 2026-12-20 ("Agents should be able to do what people
+ *  want not limited by us"): MCP tools since then (they were command-line only from 2026-12-11). A person tells their
+ *  agent what pocket they want and it adds it; every refill is still an ordinary proposal the members approve. */
 export const SETTINGS_EDITS = ["pocket-add", "pocket-set-limits", "pocket-remove"];
 /** Trading pocket proposals that widen what the hot trading key can do or put more value in its reach: a new pocket, a
  *  venue list (may add venues), a new trading key, a feed change, a risk change (may raise a limit or turn the price
- *  check off), a deposit. The operator's, on the command line only. Revoke, withdraw, sweep, close and status only take
- *  power or value away from the key, and are MCP tools. */
+ *  check off), a deposit. MCP tools since 2026-12-20 (as SETTINGS_EDITS): each is an ordinary proposal the members
+ *  approve, and the card marks it ⚠. Revoke, withdraw, sweep, close and status only take power or value away. */
 export const TRADE_POCKET_WIDENING = ["trade-pocket-create", "trade-pocket-venues", "trade-pocket-trader", "trade-pocket-feed", "trade-pocket-risk", "trade-pocket-deposit"];
 /** InitGovernance is signed by the vault program's upgrade authority, once: the operator's, never an agent's. */
 export const GOVERNANCE_INIT = ["governance-init"];
 /** Every command the MCP server lists no tool for. */
-export const OPERATOR_ONLY = [...SETTINGS_EDITS, ...TRADE_POCKET_WIDENING, ...GOVERNANCE_INIT];
+// reviewer2-21: agent-seat is the owner's switch over keyd ui.sock; an agent never gets it as a tool.
+export const OPERATOR_ONLY = [...GOVERNANCE_INIT, "agent-seat"];
 /** One line per command (the MCP server's tool descriptions). */
 export const HELP: Record<string, string> = {
   keygen: "Make the agent's proposer key in the Keychain (never replaces one); prints the public key and the settings line to add.",
@@ -207,18 +212,18 @@ export const HELP: Record<string, string> = {
   send: "Pay one or several addresses in ONE proposal (class PAYMENT). to = <addr>:<amount>[,…]; mint = a token mint (default SOL). Wait timing: e.g. 24 h wait + 24 h to approve = 48 h when a 24 h lock applies.",
   "pocket-refill": "Refill a hot pocket (a plain wallet: a relayer fee payer, the pool float's rent wallet, a regular wallet, a debit card's top-up wallet, or a trading pocket) with ONE ordinary SOL payment proposal (class PAYMENT) from the vault, approved by the vault's usual threshold. Each pocket has its own limits, set by its owner when it is added and changeable later (pocket-add, pocket-set-limits; nothing is dictated): at most its per-refill limit, and at most its own per-24-hours limit in any rolling 24 hours measured in chain time, counted against that pocket's own payments only; either may be none (no limit), and a refill below the pocket's minimum is not proposed. Suggested for a relayer or rent pocket: 0.5 SOL per refill, 1 SOL per 24 hours. It proposes amount (SOL) when given, else the most the limits allow; a pocket with no limit at all needs amount. No cap on a pocket's balance. The pockets are the list in the settings file (\"pockets\"), read fresh each run; an address not on it is refused, and the old list of plain addresses is refused until it is converted. The 24 h budget is counted from the chain: the vault's executed SOL payments to this pocket in the last 24 h of chain time (the newest finalized block's time; nothing is proposed if this machine's clock differs from it by more than 60 s) plus open refills to it in the queue, read across every listed pocket; if that cannot be read completely, does not add up to the vault's balance, or shows a token payment (wrapped SOL included) to a listed pocket in the window, nothing is proposed. A trading pocket's trade limits live on chain (set by its owner); this tool refills it with SOL only. A trading pocket's entry on the list is the trading key's own fee wallet (not the pocket's program address), so a token paid to it is refused like any pocket's. One --yes run at a time (a lock file; it is cleared only when the process that holds it on this machine has ended, never by age; a lock from another machine or an unreadable one is removed by hand). pocket = the pocket to refill (on the settings' list). Alerts when the pocket's 24 h limit would be 80% used, and, with expected-per-day (SOL), when the pocket spends faster than that (then nothing is proposed: a person looks first). The vault program does not enforce these limits: any threshold of members can approve a larger payment by hand, and a payment goes to whatever address it names, so check the pocket address. Wait timing: e.g. 24 h wait + 24 h to approve = 48 h when a 24 h lock applies.",
   "pocket-list": "The hot pockets in the settings file, each with its kind, label and its owner's limits (per refill, per rolling 24 h of chain time, minimum refill; none = no limit). Reads the settings file only.",
-  "pocket-add": "Add a hot pocket to the settings file with its owner's limits (the operator's command; not an MCP tool). address; kind = relayer, rent, wallet, card or trading; a card pocket also needs keychain-account (where its own key is, for card-pay) and max-per-payment (SOL per invoice, or none); label = a name; max-per-refill and per-24h = SOL, or none for no limit (both must be given: nothing is assumed); min-refill = SOL (default 0). Suggested for a relayer or rent pocket: 0.5 per refill, 1 per 24 h, 0.01 minimum. For CASH payments set both max-cash-per-payment and cash-per-24h (CASH, or none). A card pocket may also have card-per-24h (SOL its card payments may spend in any 24 h of chain time, or none) and providers (comma-separated addresses, phantom-cash:<address> for a standing Phantom Cash destination, or none for any). A trading pocket's entry is the trading key's own fee wallet (not the pocket's program address); its trade limits live on chain (set by its owner); these limits cover only its SOL refills. Names and labels are printable ASCII. A dry run shows the entry; --yes takes the pocket-refill lock (one edit or refill at a time) and writes the file (whole, atomically, mode 0600).",
-  "pocket-set-limits": "Change a listed pocket's limits in the settings file (the operator's command; not an MCP tool): any of max-per-refill, per-24h (SOL, or none for no limit), min-refill (SOL), and for a card pocket max-per-payment (SOL, or none), card-per-24h (SOL its card payments may spend in any 24 h of chain time, or none) and providers (comma-separated addresses, phantom-cash:<address> for a standing Phantom Cash destination, or none for any). For a card pocket, max-cash-per-payment and cash-per-24h set the CASH limits (CASH, or none). max-swap-slippage-bps sets the owner’s swap tolerance for MCP calls. The next refill uses them; payments already made in the last 24 h still count against the new 24 h limit. A dry run shows before and after; --yes takes the pocket-refill lock (one edit or refill at a time) and writes the file (whole, atomically, mode 0600).",
-  "pocket-remove": "Take a pocket off the settings file's list (the operator's command; not an MCP tool): it is no longer refilled. Other pockets' budgets do not change (each counts its own payments). A dry run shows it; --yes takes the pocket-refill lock (one edit or refill at a time) and writes the file (whole, atomically, mode 0600).",
+  "pocket-add": "Add a hot pocket to the settings file with its owner's limits. address (or new-key, for a card pocket: makes the card pocket's own key in the Keychain under keychain-account, never replacing one, and lists its address; a dry run makes none); kind = relayer, rent, wallet, card or trading; a card pocket also needs keychain-account (where its own key is, for card-pay) and max-per-payment (SOL per invoice, or none); label = a name; max-per-refill and per-24h = SOL, or none for no limit (both must be given: nothing is assumed); min-refill = SOL (default 0). Suggested for a relayer or rent pocket: 0.5 per refill, 1 per 24 h, 0.01 minimum. For CASH payments set both max-cash-per-payment and cash-per-24h (CASH, or none). A card pocket may also have card-per-24h (SOL its card payments may spend in any 24 h of chain time, or none) and providers (comma-separated addresses, phantom-cash:<address> for a standing Phantom Cash destination, or none for any). A trading pocket's entry is the trading key's own fee wallet (not the pocket's program address); its trade limits live on chain (set by its owner); these limits cover only its SOL refills. Names and labels are printable ASCII. A dry run shows the entry; --yes takes the pocket-refill lock (one edit or refill at a time) and writes the file (whole, atomically, mode 0600).",
+  "pocket-set-limits": "Change a listed pocket's limits in the settings file: any of max-per-refill, per-24h (SOL, or none for no limit), min-refill (SOL), and for a card pocket max-per-payment (SOL, or none), card-per-24h (SOL its card payments may spend in any 24 h of chain time, or none) and providers (comma-separated addresses, phantom-cash:<address> for a standing Phantom Cash destination, or none for any). For a card pocket, max-cash-per-payment and cash-per-24h set the CASH limits (CASH, or none). max-swap-slippage-bps sets the owner’s swap tolerance for MCP calls. The next refill uses them; payments already made in the last 24 h still count against the new 24 h limit. A dry run shows before and after; --yes takes the pocket-refill lock (one edit or refill at a time) and writes the file (whole, atomically, mode 0600).",
+  "pocket-remove": "Take a pocket off the settings file's list: it is no longer refilled. Other pockets' budgets do not change (each counts its own payments). A dry run shows it; --yes takes the pocket-refill lock (one edit or refill at a time) and writes the file (whole, atomically, mode 0600).",
   "card-pay": "Pay a debit card's top-up invoice or saved Phantom Cash destination from a card pocket (kind card on the settings' pocket list), signed by that pocket's own Keychain key. It needs the execute role. Set both --max-cash-per-payment and --cash-per-24h before the first CASH payment (amounts in CASH or none). The card pocket is filled in advance by ordinary refills (pocket-refill) under its owner's limits. For a saved phantom-cash provider use --destination <address> --token cash --amount <CASH>. This standing payment needs no invoice or expiry. For an invoice, invoice = the provider's deposit address; amount = exact invoice amount, in SOL by default or CASH with --token cash; expires = when the invoice runs out (unix seconds, or an ISO time with its zone), checked against chain time. Refused when the invoice has expired or has under 2 minutes left; when the amount is above the pocket's balance (it always keeps the fee and its rent) or above the pocket's per-payment limit; when the pocket's spending in the last 24 h of chain time (read from chain) plus this amount passes its 24 h card limit; when the pocket has a provider list and the invoice address is not on it; when the invoice points back to the pocket or is the wrong account type for the asset; when a job file shows this invoice was paid or tried already, an invoice being its address, amount and expiry plus invoice-id when given (the provider's invoice number; a fixed provider deposit address takes a new top-up as a new invoice), or the pocket's own history shows a transfer of the same amount to that address within 2 h before the invoice expires (a person may pay again with --again on the command line). Earlier payments from this pocket that the chain does not show yet (sending, unknown, or not yet listed) count against the 24 h card limit. SOL history skips transactions the pocket did not sign; if its history still cannot be read in full (e.g. flooded with dust), a person may count from this machine's job files with --ledger-only. One payment per pocket at a time. The owner may set each spending limit and the provider list to none. --again and --ledger-only are not offered over MCP, a bound that holds only while the agent has no shell of its own (an agent that can run this command line itself is, here, a person). A dry run is the default; --yes pays. Privacy: the refill to the pocket and the payment to the provider are public on chain, and the provider knows who its cardholder is; this tool keeps the invoice only in a local job file (card-jobs, mode 0600), and the output shows it shortened. One machine per card pocket: the duplicate-invoice and 24 h limit checks read this machine's job files and the chain, so keep the card key on one machine and run every card-pay for it there.",
   "card-swap": "Convert an exact amount of SOL from a card pocket to CASH through Jupiter. Give --pocket and --sol. If the local checks pass, the swap asks Jupiter's API with the pocket's address, including on dry runs. CASH goes into the pocket's token account. Use --destination to transfer the guaranteed minimum CASH in the same transaction to an initialized Token-2022 CASH account at a provider address or its CASH associated token account. Before using --destination, the operator must set both --max-cash-per-payment and --cash-per-24h with pocket-add or pocket-set-limits (amounts in CASH, or none for either). Any excess stays in the pocket. The owner's CASH limits check the full quoted amount, and any valid CASH destination is allowed if providers is none. Slippage is measured from Jupiter's quote. The default price tolerance is 50 basis points (0.5%). The owner sets --max-swap-slippage-bps with pocket-set-limits, and MCP callers can only lower it with --max-slippage-bps. Set --min-cash <amount> to require a minimum CASH output of your choice. The pocket keeps enough SOL for wallet rent and fees. Its owner-set SOL spending limits apply and may be none. A person can count spending from this machine's job files with --ledger-only when chain history cannot be read. The swap is public and requires the execute role. A swap with status \"unknown\" counts against the 24 h limits until the chain confirms or rejects it. Check the pocket's last transaction before retrying. If the CASH issuer activates a transfer hook, CASH commands refuse before signing until the tooling is updated. Add --yes to sign and send.",
   "trade-pocket-status": "A trading pocket of this vault (name = its name): its trading key or that it is revoked, venues, token accounts and balances, price feeds, the price check and daily limits, and the last 24 h used as the program counts it. Reads only.",
-  "trade-pocket-create": "Propose a new trading pocket (the operator's command; not an MCP tool): its token accounts (the pocket's own associated accounts per mint), the trading key, the venues it may trade on, optional deposits from the vault (mint:raw-amount,…), and the price check (max-age seconds, max-dev bps, from the settings' feed table; all feeds one quote currency) with its daily limits (day-notional, day-loss, in the quote currency, each an amount or none: no limit is always said out loud). Without a price check it is refused unless no-price-check is given: the pocket then trades without one, and a bad trade is not stopped.",
-  "trade-pocket-venues": "Propose a new venue list for a trading pocket (replaces it; the operator's command, not an MCP tool). A venue not on the settings' known list is flagged.",
-  "trade-pocket-trader": "Propose a new trading key for a trading pocket (the operator's command; not an MCP tool).",
-  "trade-pocket-feed": "Propose the price feeds of a trading pocket from the settings' feed table, one per token account; refused when their quote currencies differ; each price account is checked on chain first (the operator's command; not an MCP tool).",
-  "trade-pocket-risk": "Propose a trading pocket's price check and daily limits (max-age s, max-dev bps, day-notional and day-loss in the quote currency, each an amount or none), or off: trading is then refused, unless allow-unpriced is also given (trading without a price check). The operator's command; not an MCP tool. What it widens against the pocket now is shown with ⚠.",
-  "trade-pocket-deposit": "Propose moving tokens from the vault into a trading pocket (mint, amount in raw units; the operator's command, not an MCP tool).",
+  "trade-pocket-create": "Propose a new trading pocket: its token accounts (the pocket's own associated accounts per mint), the trading key, the venues it may trade on, optional deposits from the vault (mint:raw-amount,…), and the price check (max-age seconds, max-dev bps, from the settings' feed table; all feeds one quote currency) with its daily limits (day-notional, day-loss, in the quote currency, each an amount or none: no limit is always said out loud). Without a price check it is refused unless no-price-check is given: the pocket then trades without one, and a bad trade is not stopped.",
+  "trade-pocket-venues": "Propose a new venue list for a trading pocket (replaces it). A venue not on the settings' known list is flagged.",
+  "trade-pocket-trader": "Propose a new trading key for a trading pocket.",
+  "trade-pocket-feed": "Propose the price feeds of a trading pocket from the settings' feed table, one per token account; refused when their quote currencies differ; each price account is checked on chain first.",
+  "trade-pocket-risk": "Propose a trading pocket's price check and daily limits (max-age s, max-dev bps, day-notional and day-loss in the quote currency, each an amount or none), or off: trading is then refused, unless allow-unpriced is also given (trading without a price check). A proposal only; members approve it. What it widens against the pocket now is shown with ⚠.",
+  "trade-pocket-deposit": "Propose moving tokens from the vault into a trading pocket (mint, amount in raw units).",
   "trade-pocket-revoke": "Propose revoking a trading pocket's trading key: trading stops at once once it runs; withdrawals still work. (The key can also switch itself off at once with the trader tool's revoke-self.)",
   "trade-pocket-withdraw": "Propose moving tokens out of a trading pocket into the vault's own token account (mint; amount in raw units, or all).",
   "trade-pocket-sweep": "Propose moving SOL someone sent to a trading pocket's signing address back to the vault.",
@@ -238,12 +243,16 @@ export const HELP: Record<string, string> = {
   cancel: "Cancel a proposal this agent opened. idx = the proposal index. Prints the rent refunded, read now, and the full address of the proposer it goes to.",
   execute: "Execute the queue head: a public exec payload, or a swap with a fresh Jupiter route (its full mints, base units and the vault's full output account printed first). Checks the payload against the approved hash and prints its outflow cap and steps first (an upgrade with its full spill account and code hash; a buffer that changed is refused; its size change and about what the spill account gets). An upgrade that grows the program by more than 10,240 bytes (SIMD-0433: more than a vault execute may) first needs a top-level ExtendProgram: execute then sends only that, paid by this agent, and the next execute run (a later block) executes the upgrade; a step it cannot read is marked 'cannot read'. A payload that leaves a private proof open is refused. A hand-over of a program's upgrade key runs only with the new authority's key. An ordinary vault may hand out an external program authority with an exact tag-7 hatch, waiting max(lock, guard, 24 h) after quorum; upgrades and the vault program authority stay governance-only. idx = the head's index (optional).",
   advance: "Move the queue head past resolved proposals (permissionless).",
-  approve: "Approve proposal idx as this member's seat, signed by the desktop key store. Fetches and verifies the payload buffer (sha256 == payloadHash) and prints before signing: the payload's own outflow cap; each payment it can read (recipient, amount, asset); for a swap the amount sold, the least bought and the routers, and the vault's full output account; for a program upgrade the program, the full spill account and the committed code hash, with the buffer read now and checked against that hash. A step it cannot read is marked 'cannot read' and counted, not described. Signs through the SDK's reviewed approval, which reads the payload again at the signing step and signs only what was printed. Fails closed on a hash mismatch, a payload that does not decode, a cap that differs from the chain read's, or an upgrade buffer that no longer holds the committed code. The key store asks at the desktop when the seat is low on one-time keys and keeps the last key for the seat's own renewal.",
+  approve: "Approve proposal idx as this member's seat, signed by the desktop key store. Fetches and verifies the payload buffer (sha256 == payloadHash) and prints before signing: the payload's own outflow cap; each payment it can read (recipient, amount, asset); for a swap the amount sold, the least bought and the routers, and the vault's full output account; for a program upgrade the program, the full spill account and the committed code hash, with the buffer read now and checked against that hash. A step it cannot read is marked 'cannot read' and counted, not described. Signs through the SDK's reviewed approval, which reads the payload again at the signing step and signs only what was printed. Fails closed on a hash mismatch, a payload that does not decode, a cap that differs from the chain read's, or an upgrade buffer that no longer holds the committed code. A program upgrade needs --build-hash <64 hex>: the `solana-verify get-executable-hash target/deploy/<program>.so` of YOUR OWN build from source, as the web card asks (owner 12-21: the CLI does what the site does); without it, or on a mismatch, there is no approval, and the buffer's hash is not printed first (the site's audit r2 M1). The key store asks at the desktop when the seat is low on one-time keys and keeps the last key for the seat's own renewal.",
   "migrate-check": "For a vault still on the v4 layout: says whether the vault program would carry out its move to the new layout (5), by running every check the program makes only at that move's execute (validate5) on the settings as read now. A move the program would refuse costs the approvers one-time keys for nothing: run this before anyone proposes it. Refused unless the settings' cluster is \"devnet\" or \"mainnet\" and the RPC answers for that cluster (its genesis hash). Reads only; nothing is signed or sent.",
   "gov-status": "For a vault still on the v4 layout: what it needs before the vault program will move it to the new layout (5). The governance vault (the one the on-chain governance pointer names; see governance) keeps its own time lock and open mode (V7): nothing before the move, which waits its own time lock (the approvals' one-time keys counted); whether, with open mode off, it may call the upgradeable loader (a settings change must add it); and that the SDK builds upgrades, key hand-outs and the governance handover for layout 5 only, so the move comes first. Any other vault: nothing. Also the move's checks as the settings stand now (as migrate-check) and the rent the executing device pays. Same cluster and RPC genesis check as migrate-check. Reads only; nothing is signed or sent.",
   governance: "The governance pointer (GOV_POINTER, an account of the vault program): which vault is governance now (the one vault whose proposals may upgrade a program or hand out the vault program's own upgrade authority). pool = the pool program: its Config's governance vault too, and every pending pool change (value cap raise, Float target, fee, deadline, proof suite, Float withdrawal or move) with when it may be activated. Before governance-init there is no governance vault. Reads only.",
   "governance-handover": "From the governance vault: hand governance to the vault of config (its settings address; a live layout-5 vault, made like any vault), one item per proposal, each an ordinary proposal waiting this vault's own time lock (and its guard; no 24 h floor). step = pool-governance (pool op 67: the pool's governance; its pending schedules are cancelled; needs pool), pool-key (the pool program's upgrade key; needs pool), vault-key (the vault program's upgrade key), pointer (SetGovernance: from then on the new vault governs; last, after vault-key). Without step: reads where each item is now, the receiving vault's policy/closed-mode readiness, any open handover or upgrade proposals queued in the receiving vault (to cancel first), and prints the order with the reason for each place. Send the assets with send --to <the new vault>. Each step can only be undone by the new vault.",
   "upgrade-propose": "From the governance vault only: propose an upgrade of program (the pool program or the vault program, any program whose upgrade authority is this vault) from buffer, a loader buffer already written whose buffer authority is this vault (solana program write-buffer, then solana program set-buffer-authority <buffer> --new-buffer-authority <vault>). The proposal commits the sha256 of the buffer's bytes, so a buffer changed after the proposal fails at execute. spill gets the buffer's rent back (default: this agent's key). Checks first, as the vault page does: this vault is the network's governance vault, the buffer is a loader buffer and its authority is this vault, and the program's upgrade authority is this vault. Members approve it like any proposal; after the time lock, execute runs it. Without --yes only the preview.",
+  "move-key": "Propose moving a program's upgrade key (any program whose upgrade authority is this vault, not the vault program's own: that is governance-handover --step vault-key) to the vault of config (a live layout-5 vault, read and refused otherwise before anything is signed). Loader SetAuthority (tag 4); waits only this vault's own time lock. The receiving vault hands it back the same way.",
+  "hatch-out-propose": "Propose handing a program's upgrade key out of the vault to a signing wallet (default: this agent's key), which signs the execute. Loader SetAuthorityChecked (tag 7): waits at least 24 h after the last approval needed, vetoable; proposals run in order, so nothing later executes during the wait. The vault program's own key: governance vault only.",
+  "agent-seat": "The vault owner's switch for this seat's agent in the desktop key store (vault-keyd ui.sock, not agent.sock): --set full gives it a FULL seat (it approves what it can read with no tap; the key store asks at the desktop first), --settings with full adds settings changes, --set off takes it back, --set pause / resume stops or restarts all agent signing, --set status reads it. For the vault owner at a terminal: an agent must not run it (full and resume refuse without a terminal, a speed bump only); a shell agent can still reach ui.sock, so the desktop Allow is the real control. Not an MCP tool.",
+  "hatch-out-execute": "Execute a hand-out proposal (idx, default the queue head) once its wait is over, checked first to be exactly one SetAuthorityChecked of program to wallet by this vault. The wallet must be this agent's key (it signs); another wallet executes from the vault page.",
   "governance-init": "Once, the operator's command (not an MCP tool): create the governance pointer naming the vault of config (layout 4 or 5) as governance. Signed by the vault program's upgrade authority as recorded on chain; this CLI's key must be that key. A dry run shows who it is.",
   veto: "Veto proposal idx (inside the veto window; e.g. 24 h wait + 24 h to approve = 48 h for 24 h lock/guard or V1 tag-7 hatch), signed by the desktop key store. Prints what approve prints (cap, readable payments, swap terms; unreadable steps marked 'cannot read'); a payload it cannot verify or decode is said so and the veto goes on. A veto spends a one-time key of the seat too.",
 };
@@ -330,9 +339,9 @@ export async function runCli(argv: string[], d: CliDeps): Promise<number> {
     const role = d.settings.role;
     if (cmd === "accept-invite") { await acceptInvite(d, opt); return 0; } // before a role exists: the invite names it
     if (!["propose", "propose-execute", "execute"].includes(role)) throw new Refused(`settings: role must be propose, propose-execute or execute, not ${role}`);
-    if (["send", "swap", "cancel", "collect", "pocket-refill", "governance-handover", ...DEFI_COMMANDS].includes(cmd) || (cmd.startsWith("trade-pocket-") && cmd !== "trade-pocket-status")) if (!mayPropose(role)) throw new Refused(`role "${role}" may not propose (settings)`);
+    if (["send", "swap", "cancel", "collect", "pocket-refill", "governance-handover", "move-key", "hatch-out-propose", ...DEFI_COMMANDS].includes(cmd) || (cmd.startsWith("trade-pocket-") && cmd !== "trade-pocket-status")) if (!mayPropose(role)) throw new Refused(`role "${role}" may not propose (settings)`);
     if (cmd === "upgrade-propose" && !mayPropose(role)) throw new Refused(`role "${role}" may not propose (settings)`);
-    if (["execute", "advance", "card-pay", "card-swap", "governance-init"].includes(cmd) && !mayExecute(role)) throw new Refused(`role "${role}" may not execute (settings)`);
+    if (["execute", "hatch-out-execute", "advance", "card-pay", "card-swap", "governance-init"].includes(cmd) && !mayExecute(role)) throw new Refused(`role "${role}" may not execute (settings)`);
     await COMMANDS[cmd]!(d, opt, opt.yes === true);
     return 0;
   } catch (e) {
@@ -450,12 +459,14 @@ const entryOf = (c: Ctx) => c.cfg.policy.proposers.findIndex((p) => sdk.eqBytes(
 
 // Custom 18 (StaleNonce): another proposal took the index first. Read the vault again (with the duplicate check) and
 // propose at the next free index.
-async function propose(d: CliDeps, c: Ctx, kind: number, payload: Uint8Array, programs: PublicKey[], what: string[], yes: boolean, again = false) {
-  return sdk.retryStaleNonce(async (attempt) => proposeOnce(d, attempt === 1 ? c : await load(d), kind, payload, programs, what, yes, again),
+async function propose(d: CliDeps, c: Ctx, kind: number, payload: Uint8Array, programs: PublicKey[], what: string[], yes: boolean, again = false, tag?: TransactionInstruction) {
+  return sdk.retryStaleNonce(async (attempt) => proposeOnce(d, attempt === 1 ? c : await load(d), kind, payload, programs, what, yes, again, tag),
     { onRetry: () => d.out("  ↻ another proposal took that number first; reading the vault again") });
 }
 
-async function proposeOnce(d: CliDeps, c: Ctx, kind: number, payload: Uint8Array, programs: PublicKey[], what: string[], yes: boolean, again = false) {
+/** `tag`: one instruction sent beside the first Propose5 (pocket-refill's public pocket tag, sdk.pocketTagIx); it is
+ *  no step of the proposal. */
+async function proposeOnce(d: CliDeps, c: Ctx, kind: number, payload: Uint8Array, programs: PublicKey[], what: string[], yes: boolean, again = false, tag?: TransactionInstruction) {
   const { cfg } = c, pol = cfg.policy, problems: string[] = [];
   const j = entryOf(c);
   if (j < 0) problems.push(`${c.agent.toBase58()} is not on this vault's proposer list. The members add it with a settings change (PROPOSERS).`);
@@ -514,7 +525,9 @@ async function proposeOnce(d: CliDeps, c: Ctx, kind: number, payload: Uint8Array
   else if (authority && pol.timeLockSecs < guard) d.out(`  it moves an authority: after its approvals it waits ${guard} s (this vault's guard), not its ${pol.timeLockSecs} s lock; members can veto during the wait`);
   // GOV-POINTER.md: the governance vault's finalize carries the pointer (else its Upgrade is refused, LoaderDenied 32)
   const gov = sdk.isGovernanceConfig(await sdk.readGovernance(d.conn), c.config);
-  const txs = sdk.propose5Txs({ kind, proposer: c.agent, config: c.config, idx, payload, validUntil, gov }), fits = await fit(c.agent, txs);
+  const txs = sdk.propose5Txs({ kind, proposer: c.agent, config: c.config, idx, payload, validUntil, gov });
+  if (tag) txs[0]!.push(tag);
+  const fits = await fit(c.agent, txs);
   if (!yes) { d.out(`  ✓ checks pass (${fitText(fits)}). Dry run: nothing sent. Add --yes to open it.`); return; }
   for (const s of await sendAll(d, c.agent, txs, fits, `proposal #${idx} is open and unfinished: nobody can approve it; cancel it with cancel --idx ${idx} (from 2 minutes after it opened)`)) d.out(`  ✓ sent ${s}`);
   d.out(`  Open. Members approve it (${pol.threshold} needed), then it executes at the head of the queue.`);
@@ -593,7 +606,7 @@ async function vote(d: CliDeps, opt: Record<string, string | true>, yes: boolean
     if (br && action === "approve") refuse(`${br.slice(br.indexOf("| ✗") + 2)}: no approval on what this tool can show`);
     if (tpo && view.ixs.some((ix) => ix.programId.equals(tpo.program))) d.out(`  • (${sdk.tpSourceWords(d.settings.rpc, await d.conn.getSlot?.("finalized").catch(() => null), "finalized")})`);
     unread += r.unread;
-    await upgradeBuffers(d, r.upgrades, c.cfg.vault, refuse);
+    await upgradeBuffers(d, r.upgrades, c.cfg.vault, refuse, undefined, action === "approve" ? { mine: typeof opt["build-hash"] === "string" ? opt["build-hash"] : null } : undefined);
   } else if (rawPayload && hashMatched && p.kind === sdk.KIND_CONFIG) {
     try {
       const change = sdk.decodeConfigChange(rawPayload);
@@ -659,13 +672,21 @@ async function vote(d: CliDeps, opt: Record<string, string | true>, yes: boolean
 /** Audit round 2, C2-01: each Upgrade's buffer, read now and checked as the program will check it; `bad` gets why not.
  *  SIMD-0433 S-0433-1: with the program's ProgramData read too, the upgrade's size, its SOL to the spill account, and
  *  the top-level ExtendProgram it needs first (returned: the pre-steps, each its own transaction, paid by `payer`). */
-async function upgradeBuffers(d: CliDeps, ups: ReturnType<typeof sdk.describeExecSteps>["upgrades"], vault: PublicKey, bad: (why: string) => void, payer?: PublicKey): Promise<TransactionInstruction[]> {
+// owner 12-21: an approval of an upgrade needs the member's own build hash, as the web card (apps/web/lib/v5-loader.ts).
+const normalHash = (s: string) => { const t = s.trim().toLowerCase().replace(/^0x/, "").replace(/\s+/g, ""); return /^[0-9a-f]{64}$/.test(t) ? t : null; };
+async function upgradeBuffers(d: CliDeps, ups: ReturnType<typeof sdk.describeExecSteps>["upgrades"], vault: PublicKey, bad: (why: string) => void, payer?: PublicKey, build?: { mine: string | null }): Promise<TransactionInstruction[]> {
   const pre: TransactionInstruction[] = [];
   for (const u of ups) {
     let acc: Awaited<ReturnType<ChainReader["getAccountInfo"]>> = null;
     try { acc = await d.conn.getAccountInfo(u.buffer); } catch { acc = null; }
     const r = sdk.checkUpgradeBuffer(acc, vault, u.hash);
-    if (r.ok) d.out(`  • buffer ${u.buffer.toBase58()} holds exactly the committed bytes now; solana-verify get-buffer-hash prints ${Buffer.from(r.verify).toString("hex")}: compare it with the verified build before you approve`);
+    if (r.ok && build) {
+      const mine = build.mine === null ? null : normalHash(build.mine), onChain = Buffer.from(r.verify).toString("hex");
+      if (build.mine === null) { bad(`program upgrade: --build-hash is required (solana-verify get-executable-hash target/deploy/<program>.so of your own build from source; get-buffer-hash only repeats the chain read)`); continue; }
+      if (mine === null) { bad(`--build-hash is not a 64-character hex hash`); continue; }
+      if (mine !== onChain) { bad(`buffer ${u.buffer.toBase58()} does not hold the code your build hashes to (--build-hash differs from the buffer's solana-verify hash)`); continue; }
+      d.out(`  • buffer ${u.buffer.toBase58()} holds exactly the committed bytes now, and ✓ matches your own build (${onChain})`);
+    } else if (r.ok) d.out(`  • buffer ${u.buffer.toBase58()} holds exactly the committed bytes now; solana-verify get-buffer-hash prints ${Buffer.from(r.verify).toString("hex")}: compare it with the verified build before you approve`);
     else { bad(r.why); continue; }
     let pd: Awaited<ReturnType<ChainReader["getAccountInfo"]>> = null, on: boolean, rent: sdk.Rent;
     try { pd = await d.conn.getAccountInfo(sdk.programDataPda(u.program)); on = await sdk.simd0433Active(d.conn); rent = await sdk.fetchRent(d.conn); } catch { d.out("  ⚠ the program's ProgramData, the SIMD-0433 feature or the Rent sysvar could not be read: its size and the spill's SOL are not shown"); continue; }
@@ -772,6 +793,11 @@ async function govPropose(d: CliDeps, c: Ctx, ixs: TransactionInstruction[], poo
     what.push(w.words, sdk.HANDOVER_FINAL);
   }
   await propose(d, c, sdk.KIND_EXEC, payload, programs, what, yes, again);
+}
+/** The upgrade authority a program's ProgramData records now, or null (none, frozen, or unreadable). */
+async function upgradeKeyOf(d: CliDeps, program: PublicKey): Promise<PublicKey | null> {
+  try { const a = await d.conn.getAccountInfo(sdk.programDataPda(program)); const s = a && a.owner.equals(sdk.LOADER_UPGRADEABLE) ? sdk.decodeLoaderAccount(new Uint8Array(a.data)) : null; return s?.kind === "programdata" ? s.authority : null; }
+  catch { return null; }
 }
 async function site(d: CliDeps) { if (!d.site) throw new Refused("no access to the site's LP code in this setup"); return d.site(); }
 const keychain = (d: CliDeps) => { if (!d.keychain) throw new Refused("no Keychain in this setup"); return d.keychain; };
@@ -897,6 +923,18 @@ const COMMANDS: Record<string, (d: CliDeps, opt: Record<string, string | true>, 
     if (p.length) throw new Refused(`the vault program would refuse the move of ${config.toBase58()} to layout 5: ${p.join(" ")}`);
     d.out(`✓ settings ${config.toBase58()}: the vault program's checks pass for the move to layout 5 (proposed and approved on the site, payload 0x80). Nothing was signed or sent.`);
   },
+  async "agent-seat"(d, opt) {
+    const ks = d.settings.keyd;
+    if (!ks) throw new Refused(`agent-seat talks to the desktop key store: the settings file needs "keyd": { "socket": "<agent.sock>", "seat": <n> }`);
+    const ui = keydClient(join(dirname(ks.socket), "ui.sock"), ks.seat), set = str(opt, "set"), settings = opt.settings !== undefined;
+    if (settings && set !== "full") throw new Refused("--settings comes only with --set full (settings changes sit on top of a full seat)");
+    // reviewer2-21: a speed bump, not a boundary (the desktop Allow is): raising the agent's seat is typed by a person.
+    if ((set === "full" || set === "resume") && !d.tty) throw new Refused(`--set ${set} is for the vault owner at a terminal, never an agent`);
+    const r = set === "full" ? await ui.setFullSeat(true, settings) : set === "off" ? await ui.setFullSeat(false)
+      : set === "pause" ? await ui.pauseAgent() : set === "resume" ? await ui.resumeAgent() : set === "status" ? await ui.status()
+      : (() => { throw new Refused("--set full | off | pause | resume | status"); })();
+    d.out(JSON.stringify(r));
+  },
   async "gov-status"(d) {
     const { cluster, config, a } = await v4Settings(d);
     if (!a) return;
@@ -946,7 +984,13 @@ const COMMANDS: Record<string, (d: CliDeps, opt: Record<string, string | true>, 
     d.out("Limits are each pocket's owner's setting, enforced off chain by pocket-refill only; the vault program does not enforce them.");
   },
   async "pocket-add"(d, opt, yes) {
-    const address = addressOpt(opt), kind = str(opt, "kind"), label = str(opt, "label");
+    // owner 2026-12-20: an agent makes a card pocket end to end from plain words. --new-key makes the card pocket's own
+    // key in the Keychain under --keychain-account (never replacing one) and lists its address; a dry run makes none.
+    const fresh = opt["new-key"] !== undefined, kind = str(opt, "kind"), label = str(opt, "label");
+    if (fresh && opt.address !== undefined) throw new Refused("give --address or --new-key, not both");
+    if (fresh && kind !== "card") throw new Refused("--new-key makes a card pocket's own key: use it with --kind card");
+    if (fresh && opt["keychain-account"] !== undefined && keychain(d).get(str(opt, "keychain-account")) !== null) throw new Refused(`the Keychain already holds a key under ${str(opt, "keychain-account")}; not replacing it (name another --keychain-account)`);
+    let address = fresh ? Keypair.generate().publicKey.toBase58() : addressOpt(opt);
     if (!sdk.POCKET_KINDS.includes(kind as sdk.PocketKind)) throw new Refused(`--kind must be one of ${sdk.POCKET_KINDS.join(", ")}`);
     if (opt["max-per-refill"] === undefined || opt["per-24h"] === undefined) throw new Refused("--max-per-refill and --per-24h are both needed (SOL, or none for no limit): a pocket's limits are its owner's choice, never assumed");
     const p: sdk.Pocket = { address, kind: kind as sdk.PocketKind, label, limits: { maxPerRefill: limitOpt(opt, "max-per-refill"), per24h: limitOpt(opt, "per-24h"), minRefill: minOpt(opt) ?? 0n } };
@@ -955,8 +999,17 @@ const COMMANDS: Record<string, (d: CliDeps, opt: Record<string, string | true>, 
       p.card = { keychainAccount: str(opt, "keychain-account"), maxPerPayment: limitOpt(opt, "max-per-payment"), per24h: opt["card-per-24h"] === undefined ? null : limitOpt(opt, "card-per-24h"), providers: opt.providers === undefined ? null : providersOpt(opt), ...cashLimitOpts(opt), ...swapSlippageOpt(opt) };
     } else if (["keychain-account", "max-per-payment", "card-per-24h", "providers", ...CASH_LIMIT_OPTS, "max-swap-slippage-bps"].some((k) => opt[k] !== undefined)) throw new Refused("card payment and swap settings are for a card pocket only");
     editPockets(d, yes, (list) => {
+      if (fresh && yes) {
+        const k = Keypair.generate(), acct = p.card!.keychainAccount, kc = keychain(d);
+        kc.add(acct, JSON.stringify(Array.from(k.secretKey)));
+        const back = kc.get(acct);
+        if (!back || !pubOf(back).equals(k.publicKey)) throw new Refused("the Keychain read-back does not match: nothing written");
+        address = p.address = k.publicKey.toBase58();
+        d.out(`New card pocket key made and stored in the Keychain (service jarvis, account ${acct}): ${address}`);
+      }
       if (list.some((x) => x.address === address)) throw new Refused(`${address} is already listed: change its limits with pocket-set-limits`);
       d.out(`add ${pocketLine(p)}`);
+      if (fresh && !yes) d.out("  --new-key: the address above is only an example; with --yes a new key is made in the Keychain and its address listed");
       if (kind === "trading") d.out("  A trading pocket: its trade limits live on chain (set by its owner); these limits cover only its SOL refills.");
       return [...list, p];
     });
@@ -1157,6 +1210,8 @@ const COMMANDS: Record<string, (d: CliDeps, opt: Record<string, string | true>, 
   async "upgrade-propose"(d, opt, yes) {
     const c = await load(d), vault = c.cfg.vault, program = new PublicKey(str(opt, "program")), buffer = new PublicKey(str(opt, "buffer"));
     const spill = typeof opt.spill === "string" ? new PublicKey(opt.spill) : c.agent;
+    // the vault program refuses an Upgrade whose spill is the vault (payload.rs loader_shape): said before anything else
+    if (spill.equals(vault)) throw new Refused(`the spill account cannot be the vault itself (${vault}): the vault program refuses that upgrade. Name a wallet (default: this agent's key) with --spill`);
     const g = await sdk.readGovernance(d.conn);
     if (!g || !g.vault.equals(vault)) throw new Refused(`only this network's governance vault may upgrade a program; the governance pointer names ${g ? g.vault.toBase58() : "no vault yet"}, not this vault ${vault.toBase58()}`);
     const b = await d.conn.getAccountInfo(buffer);
@@ -1174,6 +1229,52 @@ const COMMANDS: Record<string, (d: CliDeps, opt: Record<string, string | true>, 
     const h = sdk.bufferHashes(new Uint8Array(b.data));
     const { payload } = sdk.vaultUpgradePayload5({ programData: sdk.programDataPda(program), program, buffer, spill, vault, bufferHash: h.full });
     await propose(d, c, sdk.KIND_EXEC, payload, [sdk.LOADER_UPGRADEABLE], [`upgrade program ${program.toBase58()} from buffer ${buffer.toBase58()} (its bytes hash to ${Buffer.from(h.full).toString("hex")}; the buffer's rent goes to ${spill.toBase58()})`], yes, again(opt));
+  },
+  // owner 2026-12-21 (agent parity for the treasury steps): a program's upgrade key from this vault to another live
+  // layout-5 vault (loader tag 4: waits only this vault's lock), out to a signing wallet (tag 7: at least 24 h after
+  // quorum), and that hand-out's execute, as the vault page's Programs panel does them.
+  async "move-key"(d, opt, yes) {
+    const c = await load(d), vault = c.cfg.vault, program = new PublicKey(str(opt, "program")), next = new PublicKey(str(opt, "config"));
+    if (next.equals(c.config)) throw new Refused("the new settings are this vault's own (HandoverToSelf, 85)");
+    if (program.equals(sdk.PROGRAM_ID)) throw new Refused("the vault program's own key moves only by governance-handover --step vault-key (the governance vault, in the handover's order)");
+    const now = await upgradeKeyOf(d, program);
+    if (!now?.equals(vault)) throw new Refused(`program ${program}'s upgrade key is with ${now ?? "nobody (or unreadable)"}, not this vault: nothing to move`);
+    // govPropose reads the receiving settings (sdk.receiverWords) and refuses anything but a live layout-5 vault
+    await govPropose(d, c, [sdk.moveUpgradeKeyIx({ program, vault, newConfig: next })], poolOpt(opt), [sdk.LOADER_UPGRADEABLE], yes, again(opt));
+    d.out("  It waits only this vault's own time lock. The receiving vault can hand it back the same way (move-key from there).");
+  },
+  async "hatch-out-propose"(d, opt, yes) {
+    const c = await load(d), vault = c.cfg.vault, program = new PublicKey(str(opt, "program"));
+    const wallet = typeof opt.wallet === "string" ? new PublicKey(opt.wallet) : c.agent;
+    if (wallet.equals(vault)) throw new Refused("the hatch wallet is the vault itself");
+    if (program.equals(sdk.PROGRAM_ID)) {
+      const g = await sdk.readGovernance(d.conn);
+      if (!sdk.isGovernanceConfig(g, c.config)) throw new Refused("only this network's governance vault may hand out the vault program's own upgrade key");
+    }
+    const now = await upgradeKeyOf(d, program);
+    if (!now?.equals(vault)) throw new Refused(`program ${program}'s upgrade key is with ${now ?? "nobody (or unreadable)"}, not this vault: nothing to hand out`);
+    const h = sdk.hatchOutPayload5({ programData: sdk.programDataPda(program), vault, target: wallet, timeLockSecs: c.cfg.policy.timeLockSecs });
+    d.out(`Hatch out: program ${program}'s upgrade key to the wallet ${wallet}${wallet.equals(c.agent) ? " (this agent's key)" : ""}, which signs the execute. It waits at least 24 h after the last approval needed (${h.waitSummary}); members can veto during the wait. Proposals run in order: while it waits, no later proposal of this vault can execute, so propose an upgrade first.`);
+    await propose(d, c, sdk.KIND_EXEC, h.payload, [sdk.LOADER_UPGRADEABLE], [`hatch out: program ${program}'s upgrade authority to the wallet ${wallet} (SetAuthorityChecked; the wallet signs the execute)`], yes, again(opt));
+  },
+  async "hatch-out-execute"(d, opt, yes) {
+    // the vault page's checks (use-v4-vault executeHatchOut5): the head is exactly one SetAuthorityChecked by this
+    // vault, of this program, to this wallet; then the ordinary execute, which this agent's key signs as the new authority
+    const c = await load(d), vault = c.cfg.vault, program = new PublicKey(str(opt, "program"));
+    const wallet = typeof opt.wallet === "string" ? new PublicKey(opt.wallet) : c.agent, idx = typeof opt.idx === "string" ? BigInt(opt.idx) : c.cfg.head;
+    if (!wallet.equals(c.agent)) throw new Refused(`the hatch wallet ${wallet} signs this execute, and it is not this agent's key (${c.agent}): connect that wallet on the vault page (Programs, "Execute with the hatch wallet")`);
+    const p = await sdk.fetchProposal5(d.conn, sdk.proposalPda(c.config, idx));
+    if (!p) throw new Refused(`no proposal #${idx} (closed or not opened)`);
+    const bytes = await sdk.fetchPayload(d.conn, p.buffer);
+    if (!createHash("sha256").update(bytes).digest().equals(Buffer.from(p.payloadHash))) throw new Refused(`#${idx}: its payload buffer does not match the approved proposal: nothing sent`);
+    const ev = sdk.decodeExecPayload5(bytes), ix0 = ev.ixs[0];
+    if (ev.ixs.length !== 1 || !ix0 || !ix0.programId.equals(sdk.LOADER_UPGRADEABLE) || !sdk.eqBytes(new Uint8Array(ix0.data), Uint8Array.of(7, 0, 0, 0)) || ix0.keys.length !== 3
+      || ev.keys.length !== 4 || !ix0.keys[1]!.pubkey.equals(vault) || ev.fills.length || ev.annex.length || ev.limits.size || ev.declaration.size || ev.upgradeTable.length)
+      throw new Refused(`#${idx} is not a hatch-out (one SetAuthorityChecked by the vault)`);
+    if (!ix0.keys[0]!.pubkey.equals(sdk.programDataPda(program))) throw new Refused(`#${idx} hands over another program than ${program}: check the proposal number`);
+    if (!ix0.keys[2]!.pubkey.equals(wallet)) throw new Refused(`#${idx} hands the program to ${ix0.keys[2]!.pubkey}, not the wallet ${wallet}`);
+    if (!(await upgradeKeyOf(d, program))?.equals(vault)) throw new Refused(`program ${program}'s upgrade key is not with this vault now: nothing to hand out`);
+    await COMMANDS.execute!(d, { idx: String(idx) }, yes);
   },
   async "governance-handover"(d, opt, yes) {
     // B4b-L1 (V7 r4b): the pointer is read only for the steps it governs (vault-key, pointer, the guide); op 67's
@@ -1210,7 +1311,7 @@ const COMMANDS: Record<string, (d: CliDeps, opt: Record<string, string | true>, 
       // Round 7 (reviewer S3-R7-2): show the receiving vault's policy and closed-mode readiness on the guide command too.
       d.out(`  ${sdk.receiverWords(next, to, { owner: nextAcc!.owner, data: new Uint8Array(nextAcc!.data) }, pool).words}`);
       // Round 5 (reviewer S3-F3): the assets come first, as the numbered order says.
-      d.out("Assets first, with send --to the new vault; then propose one item at a time with --step pool-governance | pool-key | vault-key | pointer, in that order. The key store refuses every handover step for an agent: a person approves each at the desktop. Nothing sent.");
+      d.out("Assets first, with send --to the new vault; then propose one item at a time with --step pool-governance | pool-key | vault-key | pointer, in that order. The key store asks a person at the desktop for each handover step, unless the vault owner gave this agent a full seat. Nothing sent.");
       return;
     }
     for (const l of recvWarnings) d.out(`  ${l}`);
@@ -1409,7 +1510,7 @@ export function realDeps(settings: AgentSettings, out: (line: string) => void): 
   const conn = new Connection(settings.rpc!, "confirmed"), rpc = settings.rpc!;
   process.env.PQ_V4_NET = settings.cluster;
   return {
-    conn, settings, out, now: () => Math.floor(Date.now() / 1000), keychain: macKeychain, settingsPath: process.env.PQ_VAULT_AGENT_SETTINGS,
+    conn, settings, out, now: () => Math.floor(Date.now() / 1000), tty: process.stdin.isTTY === true && process.stdout.isTTY === true, keychain: macKeychain, settingsPath: process.env.PQ_VAULT_AGENT_SETTINGS,
     async seatChain(o) {
       // As vault-keyd's restore command: the chain's key in the Keychain (service redacted-pq-keyd), handed over on stdin.
       const { restore } = await keydModule("restore.ts"), { keychainKey: chainKey, newChainKey, dropChainKey } = await keydModule("daemon.ts");
@@ -1571,7 +1672,8 @@ async function pocketRefill(d: CliDeps, opt: Record<string, string | true>, yes:
     const { payload } = sdk.pocketRefillPayload(c.cfg.vault, pocket, plan.amount, { balance, used, limits: L });
     const pol = c.cfg.policy;
     await propose(d, c, sdk.KIND_EXEC, payload, [sdk.SYSTEM_PROGRAM], [`refill pocket ${entry.label} ${key} with ${sol(plan.amount)} SOL (${plan.amount} lamports)`,
-      `class PAYMENT: declared outflow ${plan.amount} of SOL; the vault's usual approvals (${pol.threshold} of ${c.cfg.memberCount}, at least ${pol.humanFloor} human)`], yes, opt.again !== undefined);
+      `class PAYMENT: declared outflow ${plan.amount} of SOL; the vault's usual approvals (${pol.threshold} of ${c.cfg.memberCount}, at least ${pol.humanFloor} human)`,
+      `public tag beside it: "${sdk.pocketTagText(entry.kind, pocket)}" (the kind only, never the name), so the vault's site shows this pocket on every device`], yes, opt.again !== undefined, sdk.pocketTagIx(entry.kind, pocket));
 }
 
 // ---- debit card pocket: card-pay ----

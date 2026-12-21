@@ -354,6 +354,40 @@ test("pocket-refill --yes sends the proposal; the amount counts this pocket's hi
   const d0 = Buffer.from((t.sent[0] as { data: Buffer }[])[0]!.data), len = d0.readUInt32LE(18);
   assert.equal(sdk.decodeExecPayload5(new Uint8Array(d0.subarray(23, 23 + len))).ixs[0]!.data.readBigUInt64LE(4), SOL * 3n / 10n);
 });
+// owner 2026-12-20 "Kind only on chain": the refill's first transaction carries "pocket:<kind> <address>" as a Memo
+// instruction beside Propose5 (not a step of the proposal, which stays class PAYMENT), and readPocketTag finds it.
+function rawOf(ixs: { programId: PublicKey; keys: { pubkey: PublicKey }[]; data: Buffer | Uint8Array }[], err: unknown = null): sdk.RawTx {
+  const keys: string[] = [], at = (k: PublicKey) => { const s = k.toBase58(); if (!keys.includes(s)) keys.push(s); return keys.indexOf(s); };
+  const instructions = ixs.map((ix) => ({ accounts: ix.keys.map((k) => at(k.pubkey)), programIdIndex: at(ix.programId), data: b58(Uint8Array.from(ix.data)) }));
+  return { meta: { err, preBalances: [], postBalances: [] }, transaction: { message: { accountKeys: keys, instructions } } };
+}
+test("pocket-refill --yes tags its proposal with the pocket's kind (never the name); readPocketTag and chainPockets find it", async () => {
+  const t = deps({});
+  assert.equal(await runCli([...args, "--yes"], t.d), 0, t.out.join("\n"));
+  const tx0 = t.sent[0] as { programId: PublicKey; keys: { pubkey: PublicKey }[]; data: Buffer }[];
+  const memo = tx0.find((ix) => ix.programId.equals(sdk.MEMO_PROGRAM))!;
+  assert.ok(memo && memo.keys.length === 0);
+  const text = Buffer.from(memo.data).toString("utf8");
+  assert.match(text, new RegExp(`^pocket:[a-z]+ ${pocket.toBase58()}$`));
+  assert.match(t.out.join("\n"), /public tag beside it: "pocket:/);
+  const cfg = new PublicKey(t.d.settings.config);
+  const got = sdk.readPocketTag(rawOf(tx0), cfg, vault);
+  assert.equal(got?.address, pocket.toBase58()); assert.equal(`pocket:${got?.kind} ${got?.address}`, text);
+  // refused: a failed transaction; a memo with no proposal of this vault (anyone can write a memo); a tag naming an
+  // address the proposal does not pay; another config; two tags
+  assert.equal(sdk.readPocketTag(rawOf(tx0, { InstructionError: [0, 1] }), cfg, vault), null);
+  assert.equal(sdk.readPocketTag(rawOf([memo]), cfg, vault), null);
+  const wrong = sdk.pocketTagIx("card", other);
+  assert.equal(sdk.readPocketTag(rawOf([...tx0.filter((ix) => ix !== memo), wrong]), cfg, vault), null);
+  assert.equal(sdk.readPocketTag(rawOf(tx0), vault, vault), null);
+  assert.equal(sdk.readPocketTag(rawOf([...tx0, memo]), cfg, vault), null);
+  // chainPockets reads only listed memos that look like a tag, newest first, one per address
+  const sigs = [{ signature: "s2", slot: 2, err: null, memo: `[${text.length}] ${text}` }, { signature: "s1", slot: 1, err: null, memo: null }, { signature: "s0", slot: 0, err: null, memo: `[${text.length}] ${text}` }];
+  const asked: string[] = [];
+  const list = await sdk.chainPockets({ signatures: async () => sigs, transaction: async (sig) => { asked.push(sig); return rawOf(tx0); } }, cfg, vault);
+  assert.deepEqual(asked, ["s2", "s0"]);
+  assert.deepEqual(list, [{ address: pocket.toBase58(), kind: got!.kind, signature: "s2" }]);
+});
 test("pocket-refill: a pocket holding 3 SOL is still refilled with A (no balance cap, owner 12-11)", async () => {
   const t = deps({ balance: Number(3n * SOL) });
   assert.equal(await runCli(args, t.d), 0, t.out.join("\n"));

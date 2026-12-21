@@ -438,7 +438,7 @@ test("cli and mcp stay dry-run and repeat the human warnings", async () => {
   assert.equal(deposited.nullifierHashHex, "0".repeat(64));
   const built = buildDeposit({ programId, payer, amount: 10_000_000n, pre: depNote.preBytes, commitment });
   assert.equal(built.recipient, payer.toBase58());
-  assert.deepEqual(names, ["pool_spend_status", "pool_spend_recover", "pool_verify_backup", "pool_shield", "pool_topup", "pool_withdraw", "pool_transfer", "pool_float_topup", "pool_status", "pool_backup", "pool_restore", "pool_credit_new", "pool_credit_check", "pool_credit_prove",
+  assert.deepEqual(names, ["pool_spend_status", "pool_spend_recover", "pool_verify_backup", "pool_shield", "pool_topup", "pool_withdraw", "pool_transfer", "pool_float_topup", "pool_balance", "pool_status", "pool_backup", "pool_restore", "pool_credit_new", "pool_credit_check", "pool_credit_prove",
     "pool_anon_deposit", "pool_anon_confirm", "pool_anon_status", "pool_anon_exit", "pool_anon_abandon", "pool_anon_credit", "pool_reclaim", "pool_pause_status", "pool_pause_ix", "pool_tree_status", "pool_open_next_tree", "pool_refund_ix", "pool_fee_destination", "pool_fee_destination_ix", "pool_float_target_ix", "pool_value_cap_ix", "pool_suite_ix", "pool_contribution_ix", "pool_deadline_ix", "pool_float_withdraw_ix", "pool_fees_withdraw_ix", "pool_float_migrate_ix", "pool_gov_pending", "pool_leaves", "pool_prover_check", "pool_pieces", "pool_prove"]);
   assert.match(tools().map((tool) => tool.description).join("\n"), /fresh address/);
   assert.throws(() => argvOf("withdraw", { send: true }), /does not send/);
@@ -448,7 +448,7 @@ test("cli and mcp stay dry-run and repeat the human warnings", async () => {
   assert.deepEqual(argvOf("withdraw", { [ACK_KEY]: ACK_TEXT }), ["withdraw", "--allow-payer-recipient"]);
   const handle = handler(() => withdraw.deps);
   const listed = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  assert.equal((listed as { result: { tools: unknown[] } }).result.tools.length, 41);
+  assert.equal((listed as { result: { tools: unknown[] } }).result.tools.length, 42);
 });
 
 test("cli and mcp plan a Medium+ spend for the relay by default: relayer pays, one padded upload, wallet unused", async () => {

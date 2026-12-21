@@ -82,7 +82,17 @@ what the agent approves unattended.
 
 `pause-agent` (from `ui.sock` only) makes `agent.sock` refuse everything until `resume-agent`; it survives a restart
 (the `agent-paused` file). Every request is appended to `requests.log` with its origin, action, message hash and
-outcome, and for a released signature how it was allowed (`via`: `ui`, `budget`, `again` for the same message already allowed, or `tap`), never a signature or key.
+outcome, and for a released signature how it was allowed (`via`: `ui`, `budget`, `full-seat`, `again` for the same message already allowed, or `tap`), never a signature or key.
+
+`set-full-seat` (from `ui.sock` only; `{on, settings}`) gives the agent a FULL seat: what this seat can approve and the
+store can read signs with no tap and no budget, counted in the same 20-per-24 h cap. `settings: true` adds settings
+changes (members, threshold, time lock); without it they ask. Each "on" asks at the desktop; "off" does not. Kept in
+the `agent-full-seat` and `agent-full-seat-settings` files; at start a found file is asked about again and removed on a
+decline. A burn, a second copy of an open proposal, low keys and the key reserve still ask. The vault owner sets it from
+a terminal with the vault CLI: `agent-seat --set full [--settings]`, `--set off`, `--set pause`, `--set resume`,
+`--set status` (it talks to `ui.sock` next to the settings' `agent.sock`; `full` and `resume` refuse without a terminal). Not an MCP
+tool. `ui.sock` is not owner-only: a shell agent running as the same user can reach it, so these prompts say "A program
+on this computer asks (it may be your agent…)" and the desktop Allow is the control. Its requests.log origin is `ui`.
 The 24 h budget counts a proposal only when a signature for it is released, not a request refused after the budget
 check (an index reserved for another message, a wrong next link).
 

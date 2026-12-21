@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as sdk from "../../vault-sdk/src/index.ts";
 const { PublicKey } = sdk;
-import { OPERATOR_ONLY, OPTIONS, SETTINGS_EDITS, type AgentSettings, type CliDeps } from "../../vault-sdk/src/cli.ts";
+import { OPERATOR_ONLY, OPTIONS, SETTINGS_EDITS, TRADE_POCKET_WIDENING, type AgentSettings, type CliDeps } from "../../vault-sdk/src/cli.ts";
 import { handler } from "../src/server.ts";
 
 const agent = new PublicKey(new Uint8Array(32).fill(0x74)), config = sdk.configPda(new Uint8Array(32).fill(5)), vault = sdk.vaultPda(config);
@@ -157,41 +157,58 @@ test("vault_pocket-refill: an AI caller cannot name an address off the settings'
   assert.equal(keyAsked() + none.keyAsked(), 0);
 });
 
-// owner 2026-12-11: each pocket's limits are its owner's setting. The settings edits are the operator's (command line):
-// no MCP tool adds a pocket or changes its limits, so an agent cannot raise its own refill limits; it may list them.
-test("pocket settings: vault_pocket-list is a tool; pocket-add, pocket-set-limits, pocket-remove are not, and a call to them is refused", async () => {
+// owner 2026-12-20 ("Agents should be able to do what people want not limited by us"): the pocket list and its limits
+// are tools. An agent makes a debit card pocket from plain words: new-key makes its own key in the Keychain (a dry run
+// makes none), and the settings file lists it with the limits the person named.
+test("pocket settings: pocket-add, pocket-set-limits, pocket-remove are tools; new-key makes a card pocket end to end", async () => {
+  const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
   const pocket = new PublicKey(new Uint8Array(32).fill(0x33)).toBase58();
-  const { handle } = fake({ ...base, pockets: [pocketEntry(pocket)] });
+  const dir = mkdtempSync(join(tmpdir(), "mcp-pocket-")), path = join(dir, "settings.json");
+  const settings = { ...base, pockets: [pocketEntry(pocket)] };
+  writeFileSync(path, JSON.stringify(settings));
+  const kept = new Map<string, string>();
+  const keychain = { get: (a: string) => kept.get(a) ?? null, add: (a: string, v: string) => { kept.set(a, v); } };
+  const { handle } = fake(settings, { settingsPath: path, keychain });
   const r = await handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }) as { result: { tools: { name: string }[] } };
   const names = r.result.tools.map((t) => t.name);
-  assert.ok(names.includes("vault_pocket-list"));
-  for (const c of ["pocket-add", "pocket-set-limits", "pocket-remove"]) {
-    assert.ok(SETTINGS_EDITS.includes(c) && c in OPTIONS);
-    assert.ok(!names.includes(`vault_${c}`), c);
-    const res = await handle(call(`vault_${c}`, { address: pocket, "max-per-refill": "100", "per-24h": "none", send: true })) as { error?: { code: number; message: string } };
-    assert.equal(res.error?.code, -32602); assert.match(res.error!.message, /unknown tool/);
-  }
-  const list = await handle(call("vault_pocket-list", {})) as CallResult;
-  assert.equal(list.result.isError, false);
-  assert.match(list.result.content[0]!.text, /relayer \(relayer\) .*0\.500000 SOL per refill, 1\.000000 SOL per 24 h/);
+  for (const c of ["pocket-list", ...SETTINGS_EDITS]) assert.ok(names.includes(`vault_${c}`), c);
+  const args = { "new-key": "true", kind: "card", label: "Debit card", "keychain-account": "pq-card-1", "max-per-refill": "0.4", "per-24h": "0.4", "max-per-payment": "0.4" };
+  const dry = await handle(call("vault_pocket-add", args)) as CallResult;
+  assert.equal(dry.result.isError, false, dry.result.content[0]!.text);
+  assert.match(dry.result.content[0]!.text, /only an example/);
+  assert.equal(kept.size, 0);
+  const sent = await handle(call("vault_pocket-add", { ...args, send: true })) as CallResult;
+  assert.equal(sent.result.isError, false, sent.result.content[0]!.text);
+  assert.equal(kept.size, 1);
+  const made = sdk.keypairFromSecretJson(kept.get("pq-card-1")!, "k").publicKey.toBase58();
+  const file = JSON.parse(readFileSync(path, "utf8")) as { pockets: { address: string; kind: string; keychainAccount?: string }[] };
+  assert.deepEqual(file.pockets.map((x) => [x.address, x.kind]), [[pocket, "relayer"], [made, "card"]]);
+  assert.equal(file.pockets[1]!.keychainAccount, "pq-card-1");
+  const again = await handle(call("vault_pocket-add", { ...args, send: true })) as CallResult; // never replaces a key
+  assert.equal(again.result.isError, true); assert.match(again.result.content[0]!.text, /already holds a key/);
+  const both = await handle(call("vault_pocket-add", { ...args, address: pocket })) as CallResult;
+  assert.equal(both.result.isError, true); assert.match(both.result.content[0]!.text, /not both/);
   const old = fake({ ...base, pockets: [pocket] }); // the old list of plain addresses: refused
   const bad = await old.handle(call("vault_pocket-refill", { pocket })) as CallResult;
   assert.equal(bad.result.isError, true); assert.match(bad.result.content[0]!.text, /old list of plain addresses/);
 });
 
-// V7 trading pockets: what widens the hot trading key (new pocket, venues, key, feeds, risk incl. price check off,
-// deposits) is the operator's; what takes power or value away (revoke, withdraw, sweep, close) and status are tools.
-test("trading pockets: widening proposals are no MCP tool and are refused; revoke, withdraw, sweep, close, status and card-pay are tools", async () => {
+// Trading pockets: every proposal is a tool since 2026-12-20; only governance-init stays the operator's.
+test("trading pockets: widening proposals, revoke, withdraw, sweep, close, status and card-pay are tools; governance-init is not", async () => {
   const { handle } = fake(base);
   const r = await handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }) as { result: { tools: { name: string }[] } };
   const names = r.result.tools.map((t) => t.name);
-  for (const c of ["trade-pocket-create", "trade-pocket-venues", "trade-pocket-trader", "trade-pocket-feed", "trade-pocket-risk", "trade-pocket-deposit"]) {
-    assert.ok(OPERATOR_ONLY.includes(c) && c in OPTIONS, c);
-    assert.ok(!names.includes(`vault_${c}`), c);
-    const res = await handle(call(`vault_${c}`, { name: "p", send: true })) as { error?: { code: number; message: string } };
-    assert.equal(res.error?.code, -32602); assert.match(res.error!.message, /unknown tool/);
+  for (const c of [...TRADE_POCKET_WIDENING, "trade-pocket-status", "trade-pocket-revoke", "trade-pocket-withdraw", "trade-pocket-sweep", "trade-pocket-close", "trade-pocket-rescue", "card-pay"]) {
+    assert.ok(c in OPTIONS && !OPERATOR_ONLY.includes(c), c); assert.ok(names.includes(`vault_${c}`), c);
   }
-  for (const c of ["trade-pocket-status", "trade-pocket-revoke", "trade-pocket-withdraw", "trade-pocket-sweep", "trade-pocket-close", "trade-pocket-rescue", "card-pay"]) assert.ok(names.includes(`vault_${c}`), c);
+  assert.deepEqual(OPERATOR_ONLY, ["governance-init", "agent-seat"]);
+  assert.ok(!names.includes("vault_agent-seat"), "an agent never gets the owner's seat switch");
+  for (const t of ["vault_governance-init", "vault_agent-seat"]) {
+    const res = await handle(call(t, t === "vault_agent-seat" ? { set: "full" } : { send: true })) as { error?: { code: number; message: string } };
+    assert.equal(res.error?.code, -32602, t); assert.match(res.error!.message, /unknown tool/, t);
+  }
 });
 
 test("trade-pocket MCP tools: wSOL close/withdraw/rescue declare pre-existing vault wSOL ATA balance and warn on error 71", async () => {

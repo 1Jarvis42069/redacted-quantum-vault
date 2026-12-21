@@ -8,7 +8,7 @@ import { socksFetch } from "./tor.ts";
 import { FLOAT_PER_ACTION_LAMPORTS, NOTE_ACTION_FEE_TEXT, RELAYED_TRANSFER_LEFTOVER_TEXT, assertLiveRent, feeLines } from "./fees.ts";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { hex, unhex } from "./bytes.ts";
-import { CROWD_UNIT, FLOAT_FEE_LAMPORTS, NOTE_PAID_CREDIT_ACCEPTED, spendEnabled, abandonExit, confirmDeposit, confirmExit, crowdFor, noteById, planCreditFromNote, planDepositNote, planExit, checkExitAccount, readExitAccount } from "./anon.ts";
+import { CROWD_UNIT, FLOAT_FEE_LAMPORTS, NOTE_PAID_CREDIT_ACCEPTED, spendEnabled, abandonExit, confirmDeposit, confirmExit, crowdFor, noteById, noteFileBalance, planCreditFromNote, planDepositNote, planExit, checkExitAccount, readExitAccount } from "./anon.ts";
 import { readNoteTree } from "./notetree.ts";
 import { indexNoteTree, leavesFromFile, type HistoryFile, type Rpc } from "./indexer.ts";
 import { decodeSnapshot, encodeSnapshot, loadLeaves, loadLeavesOnChain } from "./snapshot.ts";
@@ -18,13 +18,13 @@ import { CREDIT_PROVER_SHA256, checkProverBytes, creditFromSeed, creditProveRequ
 import { WARNING_TEXT, buildDeposit, buildFloatTopup, buildPlan } from "./plan.ts";
 import { DEFAULT_LEVEL, IMMEDIATE_RELAY_TEXT, LOW_LEVEL_TEXT, depositsSince, privacyStatus, readNoteCount, type PrivacyLevel } from "./privacy.ts";
 import { PIECE_LAMPORTS, PIECE_TEXT, pieceNoteLamports, pieceReserveLamports, splitPieces } from "./pieces.ts";
-import { CAP_TREE_COUNT, CAP_TX_CAPPED_T192, CONFIG_CONTRIB_OFF, QUERIES_T192, SECURITY_LABEL } from "./layout.ts";
+import { CAP_TREE_COUNT, CAP_TX_CAPPED_T192, CONFIG_CONTRIB_OFF, nullifierPda, poolPda, QUERIES_T192, SECURITY_LABEL } from "./layout.ts";
 import { buildRelayPlan } from "./relay-plan.ts";
 import { mnemonicToSeed, seedToMnemonic } from "./mnemonic.ts";
 import { parsePublicBin } from "./public.ts";
 import { RELAY_BUCKET_BYTES, padUpload, relayTransportKind, routeFor, uploadRoutingOf, type RelaySurface, type RelayTransportEnv } from "./relay.ts";
 import { planDigest } from "./review.ts";
-import { LOST_RACE_TEXT, reclaimIxFor } from "./race.ts";
+import { LOST_RACE_TEXT, noteSpent, reclaimIxFor } from "./race.ts";
 import { decodeSession, encodeSession, recordIx } from "./session.ts";
 import { refundIx } from "./instructions.ts";
 import { PAUSED_NOTICE, PAUSED_TEXT, decodePauseState, pauseIx, unpauseIx } from "./pause.ts";
@@ -33,6 +33,7 @@ import type { TransactionInstruction } from "@solana/web3.js";
 import { NOTETREE_RENT_LAMPORTS, mayOpenNextTree, openNextTreeIx, readFeeDestination, readPool, refundOpen, setFeeDestinationIx, type TreeRouting } from "./tree.ts";
 import { proveSpend, spendBundleFiles } from "./spend.ts";
 import { DEFAULT_ARGON, verifyStoreBackup, decryptStore, emptyPlaintext, encryptStore, type NotePlaintext } from "./store.ts";
+import { noteFileOpened, noteFileSummary } from "./note-summary.ts";
 
 /** V7 E2a finding 1: these plans are offline, so the pause shows at review time (reviewSession), before any signature. */
 const PAUSE_REVIEW_NOTE = ` While the pool is paused (pause-status) the program refuses a new deposit or top-up (196): reviewSession then shows the PAUSED wait blocker "${PAUSED_NOTICE}" and sendSession signs nothing.`;
@@ -48,6 +49,7 @@ export const HELP: Record<string, string> = {
   transfer: "Plan a private transfer (F1 fee-only: pub_sign 0, recipient = pool float PDA, amount = contrib (the note action fee: 0.0001 SOL at launch, read from Config) direct or up to contrib + kmax (rent(33) + 5,000 * cap) relayed) using --program, --recipient, --public-bin, --setup-input, --queries-dir, --session-out (optional --note-nullifier, --cluster, --record-rent). CLI/MCP-only (no site wizard; review and sign the session file or send the relay upload). Relay-route plans (medium, high, ultra, or low with --relay) require --snapshot-file (with optional live --notetree-file or --rpc) or --history-file (with --notetree-file) containing the proof root so recovery can anchor it; optional for Low direct plans. Relay (--relayer, --upload-out, optional --relay at Low), --capped, and --level as for withdraw. Dry run. " + RELAYED_TRANSFER_LEFTOVER_TEXT,
   "float-topup": "Operator/CLI/MCP-only (no site pool-page action): plan a permissionless float top-up (op 48) of --lamports from --payer. Free (0 contribution fee). On devnet or mainnet-beta (--cluster, or POOL_CLUSTER) --program must be that cluster's pinned pool program. Dry run.",
   status: `Privacy count from a pool account file. --level defaults to ${DEFAULT_LEVEL}. Without --pool-file the chain is unread. This command does not open a connection.`,
+  balance: "Read the private balance of --file using --passphrase-file or POOL_PASSPHRASE. Set --program or POOL_PROGRAM for the pool and --rpc or POOL_RPC for its network. Nullifier records are checked through the Tor relay. Returns lamports, notes and spentOnChain.",
   backup: "Encrypt or re-export the local note file and print the 24-word master backup. Extra note seeds live only in the file.",
   restore: "Restore from a 24-word file plus the encrypted backup. Words alone restore the master seed, not the other notes.",
   "credit-new": "Anonymous start: make a new credit and write its code (nt1.…) to --out. Prints the memo the $9.99 payment must carry (nt1:<commitment>). The code is never printed: whoever holds it can redeem the credit. Nothing is sent.",
@@ -82,7 +84,7 @@ export const HELP: Record<string, string> = {
   "prover-check": "Check a spend prover wasm file (--wasm) against --program, --cluster, and the cluster's pinned SHA-256 (and optional --sha256) before proving. Refuses imports, wrong or unpinned hash, missing wasm_domain(), or wrong deployment domain (the localnet pin is the same build as the credit prover). Nothing is sent.",
 };
 
-const FLAGS = ["slots", "suite", "float-file", "at", "program", "payer", "recipient", "lamports", "commitment", "public-bin", "setup-input", "queries-dir", "session-out", "allow-payer-recipient", "pool-file", "birth", "level", "samples", "store", "out", "init", "passphrase-file", "words-file", "backup", "note-nullifier", "relayer", "relay", "upload-out", "argon-m", "argon-t", "argon-p", "code-file", "leaves-file", "wasm", "pre", "note", "change", "next-index", "notetree-file", "intent-out", "issuer", "memo", "words-out", "session-file", "history-file", "snapshot-file", "capped", "cluster", "sha256", "recipient-account-file", "rpc", "record-file", "record-out", "action", "store-out", "upload-file", "record-rent", "empty-rent", "config-file", "signer", "note-tree", "destination", "no-wait", "pieces", "contrib"] as const;
+const FLAGS = ["file", "slots", "suite", "float-file", "at", "program", "payer", "recipient", "lamports", "commitment", "public-bin", "setup-input", "queries-dir", "session-out", "allow-payer-recipient", "pool-file", "birth", "level", "samples", "store", "out", "init", "passphrase-file", "words-file", "backup", "note-nullifier", "relayer", "relay", "upload-out", "argon-m", "argon-t", "argon-p", "code-file", "leaves-file", "wasm", "pre", "note", "change", "next-index", "notetree-file", "intent-out", "issuer", "memo", "words-out", "session-file", "history-file", "snapshot-file", "capped", "cluster", "sha256", "recipient-account-file", "rpc", "record-file", "record-out", "action", "store-out", "upload-file", "record-rent", "empty-rent", "config-file", "signer", "note-tree", "destination", "no-wait", "pieces", "contrib"] as const;
 
 export interface CliDeps {
   stdout(line: string): void;
@@ -99,6 +101,14 @@ export interface CliDeps {
   spendEnv?: RelayTransportEnv;
 }
 
+// Owner 12-20 "downloads need to be like clear signing": every note file this CLI writes adds its plain summary (what it
+// holds, what changed against the file it replaces) to the JSON reply as `fileSummary`, the same words the site shows.
+const sealedSummaries = new WeakMap<CliDeps, string[]>();
+async function sealTo(deps: CliDeps, path: string, next: NotePlaintext, pass: string, params: Parameters<typeof encryptStore>[2], prev: NotePlaintext | null): Promise<void> {
+  deps.writeFile(path, await encryptStore(next, pass, params));
+  sealedSummaries.get(deps)?.push(noteFileSummary(next, prev));
+}
+
 export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
   try {
     const [cmd, ...rest] = argv;
@@ -108,11 +118,13 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
     }
     const flags = parseFlags(rest);
     rpcFromEnv(flags, deps);
-    if (flags.has("rpc") && cmd !== "leaves" && !["spend-status", "spend-recover", "anon-exit", "anon-credit"].includes(cmd) && !(["withdraw", "transfer"].includes(cmd) && flags.has("snapshot-file"))) throw new PoolError("NO_RPC", "This CLI does not open a connection.");
+    if (flags.has("rpc") && cmd !== "leaves" && !["balance", "spend-status", "spend-recover", "anon-exit", "anon-credit"].includes(cmd) && !(["withdraw", "transfer"].includes(cmd) && flags.has("snapshot-file"))) throw new PoolError("NO_RPC", "This CLI does not open a connection.");
     if (flags.has("yes") || flags.has("send")) throw new PoolError("NO_SEND", "This CLI does not sign or send. Remove --yes and --send.");
     if (flags.has("passphrase")) throw new PoolError("PASSPHRASE_ON_ARGV", "Put the passphrase in --passphrase-file or POOL_PASSPHRASE, not on the command line.");
+    const said: string[] = [];
+    sealedSummaries.set(deps, said);
     const body = await dispatch(cmd, flags, deps);
-    deps.stdout(JSON.stringify(body));
+    deps.stdout(JSON.stringify(said.length && body && typeof body === "object" ? { ...body, fileSummary: said.join(" ") } : body));
     return 0;
   } catch (e) {
     const error = e instanceof PoolError ? e.toJSON() : { code: "CLI", message: e instanceof Error ? e.message : "command failed", programCode: null, details: {} };
@@ -124,6 +136,33 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
 /** The line printed while the relayer sits out its random start delay. */
 export const startDelayLine = (ms: number) => `waiting ${Math.ceil(ms / 1000)} s before the first step (privacy delay)`;
 async function dispatch(cmd: string, flags: Map<string, string | true>, deps: CliDeps): Promise<unknown> {
+  if (cmd === "balance") {
+    const path = need(flags, "file");
+    const programFlag = flags.has("program") ? need(flags, "program") : (deps.env.POOL_PROGRAM ?? deps.env.NEXT_PUBLIC_POOL_PROGRAM)?.trim();
+    if (!programFlag) throw new PoolError("CONFIG", "Set --program or POOL_PROGRAM.");
+    const program = pinnedProgram(new PublicKey(programFlag), clusterFromCli(flags, deps));
+    const pool = poolPda(program);
+    const rpc = flags.has("rpc") ? need(flags, "rpc") : deps.env.POOL_RPC?.trim();
+    if (!rpc) throw new PoolError("MISSING_FLAG", "Set --rpc or POOL_RPC for the pool's network.");
+    const plain = await decryptStore(deps.readFile(path), passphrase(flags, deps));
+    let readConnection: Connection | undefined;
+    const summary = await noteFileBalance(plain, { isSpent: async (hash) => {
+      try {
+        const connection = readConnection ??= spendConnection("medium", {
+          ...deps.spendEnv,
+          fetchImpl: deps.spendEnv?.fetchImpl ?? socksFetch(deps.env.POOL_TOR_SOCKS),
+          surface: deps.surface ?? "cli",
+          onionUrl: deps.spendEnv?.onionUrl ?? deps.env.POOL_RELAY_ONION,
+          direct: new Connection(rpc),
+        });
+        const record = await connection.getAccountInfo(nullifierPda(program, pool, hash).key, "finalized");
+        return noteSpent(program, record);
+      } catch {
+        throw new PoolError("BALANCE_UNREAD", "Could not read the private balance through the relay.");
+      }
+    } });
+    return { ...summary, lamports: summary.lamports.toString() };
+  }
   if (cmd === "spend-status" || cmd === "spend-recover") {
     need(flags, "level"); // A saved Medium+ spend must never silently fall back to direct reads.
     need(flags, "rpc");
@@ -205,7 +244,7 @@ async function dispatch(cmd: string, flags: Map<string, string | true>, deps: Cl
         if (!pass) throw new PoolError("BAD_PASSPHRASE", "Use --passphrase-file or POOL_PASSPHRASE.");
         const plain = await decryptStore(deps.readFile(need(flags, "store")), pass);
         const updated = recoveredSpendFile(plain, record, session, action);
-        deps.writeFile(need(flags, "store-out"), await encryptStore(updated, pass, argonParams(flags)));
+        await sealTo(deps, need(flags, "store-out"), updated, pass, argonParams(flags), plain);
       }
       deps.writeFile(need(flags, "out"), new TextEncoder().encode(JSON.stringify(next)));
       return { ok: true, sent: false, state: next.state, recovery: next.recovery, anchorSaved, warning };
@@ -220,8 +259,8 @@ async function dispatch(cmd: string, flags: Map<string, string | true>, deps: Cl
   if (cmd === "verify-backup") {
     const pass = flags.has("passphrase-file") ? new TextDecoder().decode(deps.readFile(String(flags.get("passphrase-file")))).trimEnd() : deps.env.POOL_PASSPHRASE;
     if (!pass) throw new PoolError("BAD_PASSPHRASE", "Use --passphrase-file or POOL_PASSPHRASE.");
-    await verifyStoreBackup(deps.readFile(String(flags.get("backup"))), deps.readFile(String(flags.get("store"))), pass);
-    return { ok: true, verified: true, sent: false };
+    const opened = await verifyStoreBackup(deps.readFile(String(flags.get("backup"))), deps.readFile(String(flags.get("store"))), pass);
+    return { ok: true, verified: true, sent: false, opened: noteFileOpened(opened) };
   }
   if (cmd === "status") return status(flags, deps);
   if (cmd === "backup") return backup(flags, deps);
@@ -330,11 +369,11 @@ async function backup(flags: Map<string, string | true>, deps: CliDeps): Promise
   let plain: NotePlaintext;
   if (flags.get("init") === true) {
     plain = emptyPlaintext(deps.randomBytes(32));
-    deps.writeFile(dest, await encryptStore(plain, pass, params));
+    await sealTo(deps, dest, plain, pass, params, null);
   } else {
     plain = await decryptStore(deps.readFile(dest), pass);
   }
-  if (flags.has("out")) deps.writeFile(String(flags.get("out")), await encryptStore(plain, pass, params));
+  if (flags.has("out")) await sealTo(deps, String(flags.get("out")), plain, pass, params, null);
   return {
     ok: true, sent: false,
     words: seedToMnemonic(unhex(plain.masterSeedHex)),
@@ -350,7 +389,7 @@ async function restore(flags: Map<string, string | true>, deps: CliDeps): Promis
   const out = need(flags, "out");
   const params = argonParams(flags);
   if (!flags.has("backup")) {
-    deps.writeFile(out, await encryptStore(emptyPlaintext(master), pass, params));
+    await sealTo(deps, out, emptyPlaintext(master), pass, params, null);
     return { ok: true, sent: false, masterOnly: true, notes: 0, code: "RESTORED_MASTER_ONLY", message: "The words restored the master seed only. Extra note seeds were only in the encrypted file." };
   }
   const plain = await decryptStore(deps.readFile(String(flags.get("backup"))), pass);
@@ -813,7 +852,7 @@ async function anon(cmd: string, flags: Map<string, string | true>, deps: CliDep
     const lamports = flags.has("lamports") ? BigInt(String(flags.get("lamports"))) : PIECE_LAMPORTS;
     const planned = planDepositNote(plain, { lamports, level, depositWallet: payer, random });
     // The note is on disk before the deposit exists, so a crash never leaves money without its note.
-    deps.writeFile(path, await encryptStore(planned.plain, pass, params));
+    await sealTo(deps, path, planned.plain, pass, params, flags.get("init") === true ? null : plain);
     if (wordsOut) deps.writeFile(wordsOut, new TextEncoder().encode(seedToMnemonic(unhex(planned.plain.masterSeedHex)) + "\n"));
     const contributionLamports = contribFromFlags(flags, deps);
     const feeLamports = contributionLamports ?? FLOAT_FEE_LAMPORTS;
@@ -832,7 +871,7 @@ async function anon(cmd: string, flags: Map<string, string | true>, deps: CliDep
     const nextIndex = Number(need(flags, "next-index"));
     const tree = flags.has("note-tree") ? treeIdFlag(String(flags.get("note-tree"))) : undefined;
     const next = flags.has("change") ? confirmExit(plain, noteId, String(flags.get("change")), nextIndex, tree) : confirmDeposit(plain, noteId, nextIndex, tree);
-    deps.writeFile(path, await encryptStore(next, pass, params));
+    await sealTo(deps, path, next, pass, params, plain);
     return { ok: true, ...af, note: noteId, birth: nextIndex, tree: tree ?? 0 };
   }
   if (cmd === "anon-abandon") {
@@ -847,7 +886,7 @@ async function anon(cmd: string, flags: Map<string, string | true>, deps: CliDep
       abandonedRecord = advanceSpend(record, "ABANDONED", Date.now());
       state = "unspent";
     }
-    deps.writeFile(path, await encryptStore(next, pass, params));
+    await sealTo(deps, path, next, pass, params, plain);
     const recordOut = flags.has("record-out") && abandonedRecord ? need(flags, "record-out") : null;
     if (recordOut && abandonedRecord) {
       deps.writeFile(recordOut, new TextEncoder().encode(JSON.stringify(abandonedRecord)));
@@ -932,7 +971,7 @@ async function anon(cmd: string, flags: Map<string, string | true>, deps: CliDep
   // passes the recipient's getAccountInfo result as a file.
   const acct = checkExitAccount(readExitAccount(deps.readFile(need(flags, "recipient-account-file"))), programId);
   if (!acct.ok) throw new PoolError("DESTINATION_ACCOUNT", acct.error!);
-  deps.writeFile(path, await encryptStore(ex.plain, pass, params));
+  await sealTo(deps, path, ex.plain, pass, params, plain);
   deps.writeFile(need(flags, "intent-out"), new TextEncoder().encode(JSON.stringify(ex.intent)));
   let recordOut: string | undefined;
   let recordId: string | undefined;

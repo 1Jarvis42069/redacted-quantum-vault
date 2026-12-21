@@ -29,7 +29,7 @@ const bytes = (h: unknown) => new Uint8Array(Buffer.from(String(h), "hex"));
  *  own renewal. The store still asks at the desktop, saying LAST KEY; from the agent socket it is refused. */
 export function keydClient(sock: string, seat: number): Omit<VoteSigner, "sign"> & {
   sign(message: Uint8Array, ctx?: { change?: Uint8Array; lastKey?: true }): Promise<Uint8Array>;
-  status(): Promise<Record<string, unknown>>; pauseAgent(): Promise<unknown>; resumeAgent(): Promise<unknown>; pending(): Promise<Record<string, unknown>>;
+  status(): Promise<Record<string, unknown>>; pauseAgent(): Promise<unknown>; resumeAgent(): Promise<unknown>; setFullSeat(on: boolean, settings?: boolean): Promise<unknown>; pending(): Promise<Record<string, unknown>>;
 } {
   return {
     seat,
@@ -41,5 +41,7 @@ export function keydClient(sock: string, seat: number): Omit<VoteSigner, "sign">
     status: () => request(sock, { op: "status" }),
     pauseAgent: () => request(sock, { op: "pause-agent" }),
     resumeAgent: () => request(sock, { op: "resume-agent" }),
+    /** owner 2026-12-20: the vault owner gives the agent a full seat (on asks at the desktop) or takes it back. UI socket only. */
+    setFullSeat: (on: boolean, settings = false) => request(sock, { op: "set-full-seat", on, settings }),
   };
 }

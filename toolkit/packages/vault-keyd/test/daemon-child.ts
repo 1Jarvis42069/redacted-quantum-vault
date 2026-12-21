@@ -9,7 +9,7 @@ await startDaemon({ dir: e.KEYD_DIR!, config: e.KEYD_CONFIG!, seat: Number(e.KEY
   // the high-water mark (owner 11-22 item 1 B) in a file beside the fake chain's, so it outlives the process as the Keychain item does
   highWater: { read: async () => (existsSync(`${e.KEYD_LINK_FILE}.hw`) ? Number(readFileSync(`${e.KEYD_LINK_FILE}.hw`, "utf8")) : null), write: (i) => writeFileSync(`${e.KEYD_LINK_FILE}.hw`, String(i)) },
   // KEYD_ALLOW_UI=1: the desktop allows what the UI asks (never the agent); KEYD_PROPOSAL=<idx>:<payload hash hex>: one active proposal on the fake chain (KEYD_KLASS=pay: a payment, audit r14)
-  confirm: async (s) => e.KEYD_ALLOW_UI === "1" && s.startsWith("The desktop asks"),
+  confirm: async (s) => e.KEYD_ALLOW_UI === "1" && (s.startsWith("The desktop asks") || s.startsWith("A program on this computer asks")),
   proposalView: async (i) => {
     const [idx, h] = (e.KEYD_PROPOSAL ?? ":").split(":");
     return idx && BigInt(idx) === i ? { idx: i, config: new sdk.PublicKey(e.KEYD_CONFIG!), status: sdk.STATUS_ACTIVE, payloadHash: new Uint8Array(Buffer.from(h!, "hex")),

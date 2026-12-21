@@ -309,7 +309,7 @@ test("governance-handover without step: assets first in the closing line; a two-
   const t = cli(A, pointer({ config: A }), [[poolConfigPda(POOL), poolConfig(VA)]]);
   assert.equal(await runCli(["governance-handover", "--config", B.toBase58(), "--pool", POOL.toBase58()], t.d), 0, t.text());
   assert.match(t.text(), /Assets first, with send --to the new vault; then propose one item at a time with --step pool-governance \| pool-key \| vault-key \| pointer/);
-  assert.match(t.text(), /The key store refuses every handover step for an agent/);
+  assert.match(t.text(), /The key store asks a person at the desktop for each handover step, unless the vault owner gave this agent a full seat/);
   assert.match(t.text(), /No open proposal carries more than one handover step/);
   // a pre-86 proposal #1 with two handover steps (a key move and the pointer): listed, with the cancel to run
   const { payload } = sdk.encodeExecPayload5(VA, [loader, ptr]);

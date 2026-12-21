@@ -1,13 +1,14 @@
 {
   "about": "Allowed surface gaps for scripts/surface-parity.ts. One line of reason each. kind by-design = no entry is right; kind debt = a known gap, ref says where it is tracked. layer * = every layer that is absent for that item.",
   "entries": [
+    { "item": "vault-agent-seat", "layer": "mcp", "kind": "by-design", "reason": "owner 12-20/21 + reviewer2-21: the owner's switch for the agent's full seat; an agent never gets a tool to raise its own seat (the CLI form needs a terminal, the desktop Allow is the control)." },
+    { "item": "vault-agent-seat", "layer": "docs", "kind": "by-design", "reason": "An owner terminal command for the desktop key store, documented in AGENT-GUIDE and the vault-keyd README, not a site or pool action." },
     { "item": "vault-key-reserve", "layer": "cli", "kind": "by-design", "reason": "owner 12-12 key reserve: a rule applied where a member's key signs (site signVote5 / signOpen5, vault-keyd sign), not a command." },
     { "item": "vault-key-reserve", "layer": "mcp", "kind": "by-design", "reason": "owner 12-12 key reserve: a rule applied where a member's key signs (site signVote5 / signOpen5, vault-keyd sign), not a tool." },
     { "item": "pool-init", "layer": "*", "kind": "by-design", "reason": "One-time pool init (ops 47, 54) signed by the upgrade authority; built by mainnet-v7/RUNBOOK.md 4.3 and the localnet e2e scripts, never by users or agents." },
     { "item": "pool-lab", "layer": "*", "kind": "by-design", "reason": "Ops 0-5 and 64 exist only in the monolith lab build; the production ELF (scripts/build-prod.sh features) does not dispatch them." },
     { "item": "vault-v4-lane", "layer": "*", "kind": "by-design", "reason": "The v4 lane serves existing v4 vaults from the site (apps/web/lib/pq-vault-v4.ts); new vaults are v5 and the CLI, MCP and docs speak v5 only." },
     { "item": "vault-retire", "layer": "*", "kind": "by-design", "reason": "retire5 is a seat's one-time-key renewal done inside the site session (lib/v4-session.ts) after a key signs, not a separate user or agent action." },
-    { "item": "tp-operator-setup", "layer": "mcp", "kind": "by-design", "reason": "OPERATOR_ONLY (vault-sdk cli.ts TRADE_POCKET_WIDENING): these proposals widen what the hot trading key can do, so no agent tool." },
     { "item": "tp-operator-setup", "layer": "idl", "kind": "debt", "reason": "The trading pocket program has no Codama IDL; the SDK's TP_IX is checked against lib.rs instead.", "ref": "audit-loop/v7-r1/PARITY-AND-OP41.md large gaps" },
     { "item": "tp-owner-exit", "layer": "idl", "kind": "debt", "reason": "The trading pocket program has no Codama IDL; the SDK's TP_IX is checked against lib.rs instead.", "ref": "audit-loop/v7-r1/PARITY-AND-OP41.md large gaps" },
     { "item": "tp-trading-key", "layer": "idl", "kind": "debt", "reason": "The trading pocket program has no Codama IDL; the SDK's TP_IX is checked against lib.rs instead.", "ref": "audit-loop/v7-r1/PARITY-AND-OP41.md large gaps" },

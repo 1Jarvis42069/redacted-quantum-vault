@@ -31,8 +31,8 @@
 // the vault in 24 h. The one-refill-at-a-time lock is a file in this machine's temp folder: two machines (or two temp
 // folders) can each run a refill at once, and right after a crash a three-way race on one machine can leave two
 // holders. The open-refill count in the vault's queue catches the second proposal once the first has landed.
-import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
-import { STATUS_ACTIVE, STATUS_UPLOADING, KIND_EXEC, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "./constants.ts";
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { STATUS_ACTIVE, STATUS_UPLOADING, KIND_EXEC, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, IX5, PROGRAM_ID } from "./constants.ts";
 import { fetchPayload, fetchProposal5, type AccountReader, type Config5View } from "./accounts.ts";
 import { proposalPda } from "./instructions.ts";
 import { decodeExecPayload5, encodeExecPayload5, paymentPlan, readPayStep } from "./payload.ts";
@@ -234,7 +234,7 @@ export type RawTx = {
 export type HistoryReader = {
   /** Chain time: the block time (unix s) of the newest finalized slot. */
   chainTime(): Promise<number>;
-  signatures(vault: PublicKey, before?: string): Promise<{ signature: string; slot: number; blockTime?: number | null; err: unknown }[]>;
+  signatures(vault: PublicKey, before?: string): Promise<{ signature: string; slot: number; blockTime?: number | null; err: unknown; memo?: string | null }[]>;
   transaction(sig: string): Promise<RawTx | null>;
   /** The vault's lamports, read at a slot at or after `minSlot`. */
   balance(vault: PublicKey, minSlot: number): Promise<bigint>;
@@ -488,4 +488,75 @@ export async function pendingByPocket(conn: AccountReader, config: PublicKey, cf
     await scanPayloadForPockets(conn, decodeExecPayload5(payload).ixs, cfg.vault, want, tradingSet, `open proposal #${i}`, sum, known);
   }
   return sum;
+}
+
+// ---- the pocket's kind, on chain (owner 2026-12-20: "Kind only on chain") ----
+// pocket-refill puts one Memo program instruction in the transaction that opens the refill proposal: "pocket:<kind>
+// <address>". The kind only, never the pocket's name. It sits beside the vault program's Propose5, not inside the
+// payload: a step inside would make the refill class 0 instead of PAYMENT (the program's is_payment lists System
+// Transfer, TransferChecked and ATA create only), and the key store would then ask at the desktop for every refill.
+// The vault program reads no other instruction of the transaction (propose5 has no instruction introspection), so
+// the proposal itself is unchanged. Every device reads the tag from the config's history (chainPockets), so a pocket
+// an agent made shows on the site with nothing to paste.
+export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+const POCKET_TAG = /^pocket:(relayer|rent|wallet|card|trading) ([1-9A-HJ-NP-Za-km-z]{32,44})$/;
+export const pocketTagText = (kind: PocketKind, address: PublicKey) => `pocket:${kind} ${address.toBase58()}`;
+/** The memo instruction (no accounts, so no signer) that tags a refill proposal's transaction with the pocket's kind. */
+export const pocketTagIx = (kind: PocketKind, address: PublicKey) =>
+  new TransactionInstruction({ programId: MEMO_PROGRAM, keys: [], data: Buffer.from(pocketTagText(kind, address), "utf8") });
+
+export type ChainPocket = { address: string; kind: PocketKind; signature: string };
+/** The pocket a transaction tags, or null. It counts only when all of these hold: the transaction succeeded; it holds
+ *  the tag as a Memo instruction; and the vault program's Propose5 on `config` in the same transaction opened an EXEC
+ *  proposal whose whole payload is inline and pays the tagged address with a System transfer from `vault`. Propose5
+ *  succeeds only for a proposer on the vault's list, so a stranger cannot tag a vault's pockets: anyone can write a
+ *  memo naming the config, but not one that opens a proposal of this vault. */
+export function readPocketTag(tx: RawTx, config: PublicKey, vault: PublicKey, program: PublicKey = PROGRAM_ID): ChainPocket | null {
+  if (!tx.meta || tx.meta.err) return null;
+  const keys = [...tx.transaction.message.accountKeys, ...(tx.meta.loadedAddresses?.writable ?? []), ...(tx.meta.loadedAddresses?.readonly ?? [])];
+  const paid = new Set<string>();
+  let tag: RegExpExecArray | null = null, proposed = false;
+  for (const ix of tx.transaction.message.instructions) {
+    const prog = keys[ix.programIdIndex];
+    let d: Uint8Array;
+    try { d = b58bytes(ix.data); } catch { return null; }
+    if (prog === MEMO_PROGRAM.toBase58()) {
+      const t = POCKET_TAG.exec(Buffer.from(d).toString("utf8"));
+      if (!t || tag) return null; // one tag per transaction
+      tag = t;
+    } else if (prog === program.toBase58() && d[0] === IX5.PROPOSE5) {
+      // kind u8 ‖ idx u64 ‖ validUntil i64 ‖ payloadLen u32 ‖ finalize u8 ‖ inline (instructions.ts propose5Ix)
+      if (d.length < 23 || d[1] !== KIND_EXEC || keys[ix.accounts[1]!] !== config.toBase58()) continue;
+      const len = new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(18, true), inline = d.subarray(23);
+      if (d[22] !== 1 || inline.length !== len) continue;
+      let v: ReturnType<typeof decodeExecPayload5>;
+      try { v = decodeExecPayload5(inline); } catch { continue; }
+      for (const s of v.ixs) {
+        if (s.programId.equals(SYSTEM_KEY) && s.data.length === 12 && s.data[0] === 2 && s.keys.length === 2 && s.keys[0]!.pubkey.equals(vault)) paid.add(s.keys[1]!.pubkey.toBase58());
+      }
+      proposed = true;
+    }
+  }
+  if (!tag || !proposed || !paid.has(tag[2]!)) return null;
+  return { kind: tag[1] as PocketKind, address: tag[2]!, signature: "" };
+}
+const SYSTEM_KEY = new PublicKey(SYSTEM);
+/** The pockets tagged in the config's history, newest tag first, one per address (its newest tag). Reads at most
+ *  `maxPages` pages of 1,000 signatures and only the transactions whose memo (as the RPC lists it) is a pocket tag. */
+export async function chainPockets(h: Pick<HistoryReader, "signatures" | "transaction">, config: PublicKey, vault: PublicKey, maxPages = 3, program: PublicKey = PROGRAM_ID): Promise<ChainPocket[]> {
+  const out = new Map<string, ChainPocket>();
+  let before: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const sigs = await h.signatures(config, before);
+    for (const s of sigs) {
+      // The RPC lists memos as "[<length>] <text>", several joined by "; ".
+      if (s.err || !s.memo || !/(^|\] )pocket:[a-z]+ [1-9A-HJ-NP-Za-km-z]{32,44}($|;)/.test(s.memo)) continue;
+      const tx = await h.transaction(s.signature);
+      const p = tx ? readPocketTag(tx, config, vault, program) : null;
+      if (p && !out.has(p.address)) out.set(p.address, { ...p, signature: s.signature });
+    }
+    if (sigs.length < 1000) break;
+    before = sigs[sigs.length - 1]!.signature;
+  }
+  return [...out.values()];
 }

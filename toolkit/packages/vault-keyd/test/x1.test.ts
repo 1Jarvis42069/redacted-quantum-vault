@@ -3,7 +3,7 @@
 // (c) caps the unattended signatures per 24 h. Test keys and a fake chain only.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,7 +67,7 @@ async function store(n: number, opts?: { rentView?: (bytes: number) => Promise<n
   /** owner 12-12 key reserve: an approval of `ixs` as an exec proposal (not a payment class). */
   const approveExec = (idx: bigint, ixs: sdk.TransactionInstruction[]) => vote({ action: sdk.ACTION_APPROVE, kind: sdk.KIND_EXEC, idx,
     hash: put(idx, sdk.KIND_EXEC, sdk.CLASS_NONE, sdk.encodeExecPayload5(vault, ixs, { declare: new Map([[SOL, 1n << 40n]]) }).payload, [{ asset: sdk.NATIVE_MINT, amount: 1n << 40n }]) });
-  return Object.assign(t, { dir, asks, links, pay, renewal, open, approveConfig, approveExec, sign, n, balances,
+  return Object.assign(t, { dir, asks, links, vote, pay, renewal, open, approveConfig, approveExec, sign, n, balances,
     /** The seat's on-chain link moves to key `i`: n - i keys are left. */
     land: (i: number) => { at = i; }, landNext: () => { at++; }, left: () => n - at,
     setAnswer: (a: boolean) => { answer = a; }, setHold: (p: Promise<void> | null) => { hold = p; },
@@ -95,7 +95,7 @@ test("x1_low_keys_ask_at_the_desktop: from max(1, min(16, n/8)) keys left an in-
     // the desktop UI's own requests carry the warning too (C1-04)
     t.landNext();
     await t.sign("ui", t.pay(3n));
-    assert.match(t.asks.at(-1)!, /^The desktop asks: ⚠ 15 one-time keys left on this seat/);
+    assert.match(t.asks.at(-1)!, /^A program on this computer asks \(the desktop UI socket;[^)]*\): ⚠ 15 one-time keys left on this seat/);
   } finally { await t.d.close(); }
 });
 
@@ -141,7 +141,7 @@ test("x1_last_key_is_kept_for_the_seats_own_renewal: every other message is refu
     const ch = t.renewal();
     const r = await t.sign("ui", t.open(ch), { change: hex(ch) });
     assert.equal(r.index, 5);
-    assert.match(t.asks[0]!, /^The desktop asks: ⚠ LAST KEY of this seat, used here for the seat's own renewal/);
+    assert.match(t.asks[0]!, /^A program on this computer asks \(the desktop UI socket;[^)]*\): ⚠ LAST KEY of this seat, used here for the seat's own renewal/);
     assert.match(t.asks[0]!, /OPEN A SETTINGS CHANGE/);
   } finally { await t.d.close(); }
 });
@@ -164,7 +164,7 @@ test("x1_last_key_desktop_override: only the desktop UI, only when it says so, a
     t.land(5);
     t.setAnswer(false);
     await assert.rejects(t.sign("ui", t.pay(1n, sdk.ACTION_VETO), { lastKey: true }), /declined at the desktop/);
-    assert.match(t.asks[0]!, /^The desktop asks: ⚠ LAST KEY of this seat, and this is NOT its renewal/);
+    assert.match(t.asks[0]!, /^A program on this computer asks \(the desktop UI socket;[^)]*\): ⚠ LAST KEY of this seat, and this is NOT its renewal/);
     t.setAnswer(true);
     assert.equal((await t.sign("ui", t.pay(1n, sdk.ACTION_VETO), { lastKey: true })).index, 5);
     await assert.rejects(t.sign("ui", t.pay(1n), { lastKey: "yes" }), /lastKey: true or absent/);
@@ -192,6 +192,32 @@ test("x1_unattended_signatures_are_capped_per_24h: keys count, not proposals; th
     assert.equal((await t.sign("agent", t.pay(50n))).via, "budget", "24 h on: unattended again");
     assert.equal(t.asks.length, 2);
   } finally { await t.d.close(); mock.timers.reset(); }
+});
+
+// reviewer2-21 (most missing test): a full seat signs with no tap, but its keys count in the same 24 h cap (the only cap on
+// its key spending), the 21st asks and says why, a second copy of an open proposal asks, and a settings approval asks
+// until settings are turned on too.
+test("x1_full_seat_is_capped_per_24h_and_asks_on_a_second_copy_and_on_settings", async () => {
+  const t = await store(256);
+  try {
+    await request(join(t.dir, "ui.sock"), { op: "set-full-seat", on: true });
+    t.asks.length = 0; t.setAnswer(false);
+    assert.equal((await t.sign("agent", t.pay(1n))).via, "full-seat"); t.landNext();
+    const ixs = () => [new sdk.TransactionInstruction({ programId: sdk.SYSTEM_PROGRAM, keys: [{ pubkey: vault, isSigner: true, isWritable: true }, { pubkey: new sdk.PublicKey(fill(0x5c)), isSigner: false, isWritable: true }],
+      data: Buffer.concat([Buffer.from([2, 0, 0, 0]), Buffer.from(sdk.u64(7n))]) })];
+    assert.equal((await t.sign("agent", t.approveExec(30n, ixs()))).via, "full-seat", "any size, no budget"); t.landNext();
+    await assert.rejects(t.sign("agent", t.approveExec(31n, ixs())), /declined at the desktop/, "a second copy of an open proposal asks");
+    assert.match(t.asks.at(-1)!, /this looks like a second copy/);
+    await assert.rejects(t.sign("agent", t.approveConfig(3n, t.renewal())), /declined at the desktop/, "settings still ask on a plain full seat");
+    await assert.rejects(t.sign("agent", t.vote({ action: sdk.ACTION_BURN, kind: sdk.KIND_EXEC, idx: 0n, hash: fill(0) })), /declined at the desktop|burn/i, "a burn always asks"); // reviewer2-21 N4
+    for (let k = 2; k < UNATTENDED_MAX_PER_DAY; k++) { assert.equal((await t.sign("agent", t.pay(BigInt(100 + k)))).via, "full-seat", `key ${k}`); t.landNext(); }
+    const asked = t.asks.length;
+    await assert.rejects(t.sign("agent", t.pay(500n)), /declined at the desktop/, "the 21st asks");
+    assert.equal(t.asks.length, asked + 1);
+    assert.match(t.asks.at(-1)!, /already signed 20 times unattended/);
+    const rows = JSON.parse(readFileSync(join(t.dir, "agent-signs.json"), "utf8"));
+    assert.equal(rows.length, UNATTENDED_MAX_PER_DAY, "every full-seat key counted");
+  } finally { await t.d.close(); }
 });
 
 test("x1_cap_survives_a_restart: the count of unattended signatures is on disk", async () => {

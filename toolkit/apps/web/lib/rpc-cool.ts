@@ -22,3 +22,27 @@ export async function cool(): Promise<void> {
 }
 /** Forget the cool-down (tests). */
 export const resetCool = () => { coolUntil = 0; };
+
+// 12-21 live count (Overview, Cold wallet pockets cached): 169 calls to the site RPC in ~30 s, 71 answered 429. The page
+// fired its reads all at once (vault, cards, positions, pockets), and web3.js retried each 429 on its own. Now every
+// call this page makes to the site RPC starts at least PACE_MS after the one before (about 8 a second per tab), waits
+// out the shared cool-down, and a 429 is retried here (up to 4 times) instead of by web3.js.
+export const PACE_MS = 120;
+let nextStart = 0;
+async function paced(): Promise<void> {
+  await cool();
+  const now = Date.now(), at = Math.max(now, nextStart);
+  nextStart = at + PACE_MS;
+  if (at > now) await new Promise((res) => setTimeout(res, at - now));
+}
+/** fetch for the site RPC: paced, cool-down shared, 429 retried. Returns the last 429 when it keeps refusing. */
+export async function rpcFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  for (let a = 0; ; a++) {
+    await paced();
+    const r = await fetch(input, init);
+    if (r.status !== 429 || a >= 4) return r;
+    coolFor(retryAfterMs(r.headers.get("retry-after"), a));
+  }
+}
+/** Pacing state (tests). */
+export const resetPace = () => { nextStart = 0; };

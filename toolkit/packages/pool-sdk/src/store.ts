@@ -99,9 +99,11 @@ function random(n: number): Uint8Array {
 }
 
 /** Authenticate a reopened user-held backup and bind it to the exact updated ciphertext. No secrets returned. */
-export async function verifyStoreBackup(candidate: Uint8Array, expected: Uint8Array, passphrase: string): Promise<void> {
-  await decryptStore(candidate, passphrase);
+/** Returns what the reopened file holds, for the clear-sign "Opened: …" line (owner 12-20). */
+export async function verifyStoreBackup(candidate: Uint8Array, expected: Uint8Array, passphrase: string): Promise<NotePlaintext> {
+  const plain = await decryptStore(candidate, passphrase);
   if (candidate.length !== expected.length || candidate.some((b, i) => b !== expected[i])) {
     throw new PoolError("BAD_STORE", "Choose the updated note file you just saved.");
   }
+  return plain;
 }

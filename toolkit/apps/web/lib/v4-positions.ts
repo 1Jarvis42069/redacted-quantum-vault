@@ -11,6 +11,7 @@ import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { sha256 } from "@noble/hashes/sha256";
 import * as v4 from "@/lib/pq-vault-v4";
+import { rpcFetch } from "@/lib/rpc-cool";
 
 // Round 5 (reviewer S2-L2): DataView reads, not Buffer methods; the browser's Buffer polyfill may lack them, and account
 // data may be a plain Uint8Array (as vault-sdk payload.ts readPayStep, D4-M1).
@@ -51,7 +52,7 @@ export type Position = {
 };
 export type Act = { kind: "collect" } | { kind: "withdraw"; bps: number; close: boolean } | { kind: "close" }; // close: an empty position only
 
-const conn = (rpc: string) => new Connection(rpc, "confirmed");
+const conn = (rpc: string) => new Connection(rpc, { commitment: "confirmed", fetch: rpcFetch, disableRetryOnRateLimit: true }); // paced (lib/rpc-cool)
 const big = (x: { toString(): string } | bigint | number | string | null | undefined) => x === null || x === undefined ? 0n : BigInt(x.toString());
 async function decimals(c: Connection, mints: string[]): Promise<Map<string, number>> {
   const u = [...new Set(mints)], out = new Map<string, number>();
