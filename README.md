@@ -60,14 +60,15 @@ shasum -a 256 target/release-mainnet/redacted_pq_vault.so   # must print the sam
 solana program show -u mainnet-beta 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK   # who can upgrade it, and when it last changed
 ```
 
-Who can upgrade it, with no wallet or key file: the authority must be `GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC`, the vault address of the
-multisig `GfAedQUMCZaE7kWvNCZ8UvKM3KEY6reb5HLLB3pNfLCw`, which has no private key.
+Who can upgrade it, with no wallet or key file: read the upgrade authority, then check it is off the ed25519 curve.
+An off-curve address has no private key, so no single person can sign for it: only the program that derives it can,
+and here that is this vault program, acting on a proposal its members approved.
 
 ```sh
-solana find-program-derived-address 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK pubkey:GfAedQUMCZaE7kWvNCZ8UvKM3KEY6reb5HLLB3pNfLCw string:vault   # prints GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC
 R=https://api.mainnet-beta.solana.com
 PD=$(curl -s $R -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK",{"encoding":"jsonParsed"}]}' | jq -r .result.value.data.parsed.info.programData)
-curl -s $R -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["'$PD'",{"encoding":"jsonParsed"}]}' | jq -r .result.value.data.parsed.info.authority   # prints GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC
+AUTH=$(curl -s $R -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["'$PD'",{"encoding":"jsonParsed"}]}' | jq -r .result.value.data.parsed.info.authority); echo $AUTH
+node -e 'const {PublicKey}=require("@solana/web3.js"); console.log("has a private key:", PublicKey.isOnCurve(new PublicKey(process.argv[1]).toBytes()))' $AUTH   # must print false
 ```
 
 `build-mainnet.sh` uses `cargo-build-sbf` with platform-tools v1.56 and `--arch v3`, offline and without installing

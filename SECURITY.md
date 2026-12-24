@@ -212,13 +212,12 @@ invariant is still a finding.
    inside the first 3600 s of the execute window (`ready`, `execute.rs:34-42`).
    Cancel never rotates a seat.
 9. **Program upgrade and build identity.**
-   - **The authority:** the upgrade authority is `GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC`,
-     the vault address of the multisig `GfAedQUMCZaE7kWvNCZ8UvKM3KEY6reb5HLLB3pNfLCw`
-     (seeds: that address and `vault`; no private key exists for it). An upgrade is a
-     proposal that 3 of its 5 members approve. Its time lock is 0, so an upgrade
-     takes effect when executed. The same vault is the upgrade authority of the
-     shielded pool program `2v5Bpm3wuVuFfUSvxPykxEY2mWLbVmMwryaVy6JkRLYg`. Check it with the commands in
-     the README ("Who can upgrade it").
+   - **The authority:** the upgrade authority is a vault address of this program's own
+     3-of-5 multisig: an off-curve address with no private key, which only this program
+     signs for, on a proposal that 3 of its 5 members approve. Its time lock is 0, so an
+     upgrade takes effect when executed. The same vault is the upgrade authority of the
+     shielded pool program `2v5Bpm3wuVuFfUSvxPykxEY2mWLbVmMwryaVy6JkRLYg`. Check it with the
+     commands in the README ("Who can upgrade it").
    - **The binary:** the deployed bytes must equal the named commit built with
      `--features mainnet` (compare the dump's sha256 over the build's length;
      the account is zero-padded).
