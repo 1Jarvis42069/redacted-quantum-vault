@@ -148,7 +148,7 @@ test("stream: Custom 194 on the payout opens the next tree and sends the same st
 test("config (r29b L1): a malformed key never echoes its text, from the Keychain or the localnet secret", () => {
   const SENTINEL = "NOT-A-SECRET-sentinel-7f3a";
   for (const raw of [`[1,2,${SENTINEL}`, `{"k":"${SENTINEL}"}`, `"${SENTINEL}"`, JSON.stringify(new Array(64).fill(SENTINEL)), JSON.stringify(new Array(64).fill(300)), JSON.stringify(new Array(63).fill(1))]) {
-    for (const load of [() => loadRentKeypair({}, false, "jarvis", () => raw), () => loadRentKeypair({ RELAYER_LOCALNET_RENT_SECRET: raw }, true, "jarvis")]) {
+    for (const load of [() => loadRentKeypair({}, false, "test-service", () => raw), () => loadRentKeypair({ RELAYER_LOCALNET_RENT_SECRET: raw }, true, "test-service")]) {
       try { load(); assert.fail("must throw"); } catch (e) {
         assert.equal((e as { code?: string }).code, "RELAY_CONFIG", raw.slice(0, 20));
         assert.ok(!String((e as Error).message).includes(SENTINEL) && !String((e as Error).stack).includes(SENTINEL), "no key text in the message or stack");
@@ -160,12 +160,12 @@ test("config (r29b L1): a malformed key never echoes its text, from the Keychain
 
 test("config: the rent wallet is its own Keychain account; the localnet secret only on localnet", () => {
   const secret = JSON.stringify([...Keypair.generate().secretKey]);
-  assert.ok(loadRentKeypair({ RELAYER_LOCALNET_RENT_SECRET: secret }, true, "jarvis"));
-  assert.throws(() => loadRentKeypair({ RELAYER_LOCALNET_RENT_SECRET: secret }, false, "jarvis"), is("RELAY_CONFIG", /local validator only/));
-  assert.equal(loadRentKeypair({}, true, "jarvis", () => { throw new Error("must not read"); }), null);
+  assert.ok(loadRentKeypair({ RELAYER_LOCALNET_RENT_SECRET: secret }, true, "test-service"));
+  assert.throws(() => loadRentKeypair({ RELAYER_LOCALNET_RENT_SECRET: secret }, false, "test-service"), is("RELAY_CONFIG", /local validator only/));
+  assert.equal(loadRentKeypair({}, true, "test-service", () => { throw new Error("must not read"); }), null);
   const asked: string[] = [];
-  const k = loadRentKeypair({}, false, "jarvis", (s, a) => { asked.push(`${s}/${a}`); return secret; });
-  assert.ok(k); assert.deepEqual(asked, ["jarvis/pool-rent-wallet"]);
+  const k = loadRentKeypair({}, false, "test-service", (s, a) => { asked.push(`${s}/${a}`); return secret; });
+  assert.ok(k); assert.deepEqual(asked, ["test-service/pool-rent-wallet"]);
   loadRentKeypair({ RELAYER_RENT_KEYCHAIN_ACCOUNT: "other" }, false, "svc", (s, a) => { asked.push(`${s}/${a}`); return secret; });
   assert.equal(asked[1], "svc/other");
 });
