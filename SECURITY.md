@@ -17,9 +17,9 @@ rules.
 > InitGovernance and the governance pointer (`src/lib.rs`), and a governance vault no longer has a 7-day minimum time
 > lock (`src/state.rs`). Where this file and the code disagree, the code wins.
 >
-> **The program can be upgraded by one classical key today** (see invariant 9).
-> Until that changes, an M-of-N vault on this program is only as safe as that
-> key.
+> **Only the program's own 3-of-5 multisig vault can upgrade it, and upgrades have
+> no time lock today** (see invariant 9). An upgrade takes three member approvals
+> and takes effect as soon as it executes: there is no waiting period to react in.
 
 > Line numbers in this file were taken while the code was under review and can be off by a few lines: go by the file and the function named. Dates are the reviewers' local dates; the program upgrade these fixes shipped in landed at slot 469633500 (2026-11-15 UTC).
 
@@ -212,10 +212,13 @@ invariant is still a finding.
    inside the first 3600 s of the execute window (`ready`, `execute.rs:34-42`).
    Cancel never rotates a seat.
 9. **Program upgrade and build identity.**
-   - **The key:** the upgrade authority today is the single classical key
-     `3wD8XC5KYAAB8NpoGsSYq9rgvhnd7ccfxTXPaTqbAFWj` (check with
-     `solana program show`). Its holder can replace the program, so this is
-     the top open issue, not an accepted risk.
+   - **The authority:** the upgrade authority is `GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC`,
+     the vault address of the multisig `GfAedQUMCZaE7kWvNCZ8UvKM3KEY6reb5HLLB3pNfLCw`
+     (seeds: that address and `vault`; no private key exists for it). An upgrade is a
+     proposal that 3 of its 5 members approve. Its time lock is 0, so an upgrade
+     takes effect when executed. The same vault is the upgrade authority of the
+     shielded pool program `2v5Bpm3wuVuFfUSvxPykxEY2mWLbVmMwryaVy6JkRLYg`. Check it with the commands in
+     the README ("Who can upgrade it").
    - **The binary:** the deployed bytes must equal the named commit built with
      `--features mainnet` (compare the dump's sha256 over the build's length;
      the account is zero-padded).
@@ -225,7 +228,8 @@ invariant is still a finding.
      build would leave the count where it was, and an opening published
      before it would be good again after the next upgrade.
    - **Findings:** a mismatch; a devnet approval accepted on mainnet; or any
-     route to the code or the upgrade authority other than that key.
+     route to the code or the upgrade authority other than a proposal that 3 of
+     that vault's 5 members approved.
 
 ### Site, extension and client (the site's repository)
 
@@ -441,7 +445,7 @@ described, is welcome.
 
 | # | Area | Issue | Status |
 |---|---|---|---|
-| 1 | Program | The upgrade authority is a single classical key | open: governance migration planned |
+| 1 | Program | The upgrade authority was a single classical key | fixed: handed to the program's own 3-of-5 multisig vault; upgrades have no time lock today |
 | 2 | Program, swap | The vault's balance is not re-measured after delivery (fails closed today) | fixed, with a test; live on mainnet since slot 469633500 |
 | 3 | Program, swap | Token-2022 mints with a third-party permanent delegate are accepted on swaps | fixed (refused on the output side), with a test; live on mainnet since slot 469633500 |
 | 4 | Program and client | A cancelled proposal can leave a published, uncounted signature unretired | open |

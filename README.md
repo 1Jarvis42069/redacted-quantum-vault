@@ -16,7 +16,8 @@ The privacy pool program, its prover and its Lean proofs are in
 **https://github.com/1Jarvis42069/redacted-quantum-pool**.
 
 > **Not externally audited.** It has had many internal adversarial review rounds, not an outside audit.
-> The program is live on mainnet and can be upgraded by one classical key today (`SECURITY.md`, invariant 9).
+> The program is live on mainnet. Only its own multisig vault can upgrade it (3 of 5 member approvals, no single key),
+> and upgrades have no time lock today: an approved upgrade takes effect at once (`SECURITY.md`, invariant 9).
 > Keep balances small until the code has survived public review and time.
 
 | | |
@@ -57,6 +58,16 @@ head -c 361496 onchain.so | shasum -a 256          # the account is padded with 
 tail -c +361497 onchain.so | tr -d '\000' | wc -c  # must print 0: nothing but zeros after the program
 shasum -a 256 target/release-mainnet/redacted_pq_vault.so   # must print the same hash
 solana program show -u mainnet-beta 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK   # who can upgrade it, and when it last changed
+```
+
+Who can upgrade it, with no wallet or key file: the authority must be `GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC`, the vault address of the
+multisig `GfAedQUMCZaE7kWvNCZ8UvKM3KEY6reb5HLLB3pNfLCw`, which has no private key.
+
+```sh
+solana find-program-derived-address 71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK pubkey:GfAedQUMCZaE7kWvNCZ8UvKM3KEY6reb5HLLB3pNfLCw string:vault   # prints GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC
+R=https://api.mainnet-beta.solana.com
+PD=$(curl -s $R -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["71ZhJnYa2V9BjyRaokmz98Nw6io5kpHQ4pUz9Lsy8bRK",{"encoding":"jsonParsed"}]}' | jq -r .result.value.data.parsed.info.programData)
+curl -s $R -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["'$PD'",{"encoding":"jsonParsed"}]}' | jq -r .result.value.data.parsed.info.authority   # prints GP5CJeBf6wyC9yrMWz8HpZaXAJxwkeZbKejphZR8WCKC
 ```
 
 `build-mainnet.sh` uses `cargo-build-sbf` with platform-tools v1.56 and `--arch v3`, offline and without installing
